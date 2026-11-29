@@ -81,8 +81,8 @@ $('#loginForm').addEventListener('submit', async (ev) => {
   try {
     const out = await post('/api/auth/login', { email: f.email.value, password: f.password.value, audience: 'hq', code: f.code.value || undefined });
     f.password.value = ''; f.code.value = '';
-    me = out.user;
-    if (out.mfaSetupRequired) { err.textContent = 'Two-factor setup is required for this account. That screen is not built yet; it is the next piece.'; return; }
+    me = out.user; me.mfaSetupRequired = !!out.mfaSetupRequired;
+    if (me.mfaSetupRequired) location.hash = '#/security';
     showApp();
   } catch (e) {
     if (e.code === 'mfa_required') { $('#codeRow').hidden = false; $('#codeRow input').focus(); err.textContent = e.message; }
@@ -94,10 +94,11 @@ $('#logout').addEventListener('click', () => run($('#logout'), async () => { awa
 /* ---------- router ---------- */
 window.addEventListener('hashchange', () => { if (me) route(); });
 function route() {
-  const r = (location.hash.replace('#/', '') || 'overview').split('/')[0];
+  let r = (location.hash.replace('#/', '') || 'overview').split('/')[0];
+  if (me && me.mfaSetupRequired) r = 'security';
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.r === r));
   const view = $('#view'); view.replaceChildren(h('p', { class: 'muted' }, 'Loading...'));
-  const page = { overview, ai, integrations }[r] || overview;
+  const page = { overview, ai, integrations, security }[r] || overview;
   page(view).catch((e) => { view.replaceChildren(h('div', { class: 'banner bad' }, e.status === 403 ? 'This part is for the owner account only.' : e.message)); });
 }
 
@@ -265,6 +266,67 @@ async function tabUsage(box) {
   box.replaceChildren(h('div', { class: 'stack' }, tbl('This month by provider', u.byProvider), tbl('This month by feature', u.byFeature),
     h('div', { class: 'card tablewrap' }, h('h3', {}, 'Recent calls (no prompts or keys are ever stored)'), c.calls.length ? h('table', {}, h('thead', {}, h('tr', {}, ['When', 'Provider', 'Feature', 'Status', 'Cost', 'Test'].map((x) => h('th', {}, x)))),
       h('tbody', {}, c.calls.map((r) => h('tr', {}, h('td', {}, when(r.at)), h('td', {}, r.provider_key), h('td', {}, r.feature), h('td', {}, r.status + (r.error ? ': ' + r.error : '')), h('td', {}, money(r.cost_cents)), h('td', {}, r.test ? 'yes' : ''))))) : h('p', { class: 'muted' }, 'No calls yet.'))));
+}
+
+/* ---------- security: two-factor ---------- */
+async function security(view) {
+  const box = h('div', { class: 'stack' });
+  view.replaceChildren(h('h1', {}, 'Security'), box);
+  if (me.mfaSetupRequired) box.append(h('div', { class: 'banner' }, 'Two-factor is required for your account. Set it up now to continue.'));
+  if (me.mfaEnabled) return renderMfaOn(box);
+  box.append(h('div', { class: 'card stack' },
+    h('h2', {}, 'Two-factor sign-in is off'),
+    h('p', { class: 'muted' }, 'It adds a 6-digit code from an authenticator app to every sign-in. You need an authenticator app first (for example Google Authenticator, Microsoft Authenticator or 1Password).'),
+    h('button', { class: 'btn primary', onclick: (e) => run(e.target, async () => { const o = await post('/api/auth/mfa/enroll'); renderMfaEnroll(box, o); }) }, 'Set up two-factor')));
+}
+
+function copyBtn(getText, label) {
+  return h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
+    try { await navigator.clipboard.writeText(getText()); toast('Copied.'); } catch { toast('Copy did not work. Select the text and copy it by hand.', true); }
+  } }, label || 'Copy');
+}
+
+function renderMfaEnroll(box, o) {
+  const code = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '6-digit code', maxlength: '10' });
+  const link = /^otpauth:\/\/totp\//.test(o.otpauthUri || '') ? h('a', { class: 'btn small', href: o.otpauthUri }, 'Open in authenticator app') : null;
+  box.replaceChildren(h('div', { class: 'card stack' },
+    h('h2', {}, 'Add this account to your authenticator app'),
+    h('p', { class: 'muted' }, 'On this iPad, tap the button below. If it does not open your app, choose "enter a setup key" in the app and type in this key:'),
+    h('code', { style: 'word-break:break-all;font-size:16px;letter-spacing:.08em' }, o.secret),
+    h('div', { class: 'row' }, link, copyBtn(() => o.secret, 'Copy key')),
+    h('p', { class: 'small-note' }, 'Keep this key private. Anyone with it can make your codes.'),
+    h('label', {}, 'Then type the 6-digit code the app shows', code),
+    h('button', { class: 'btn primary', onclick: (e) => run(e.target, async () => {
+      const r = await post('/api/auth/mfa/confirm', { code: code.value });
+      me.mfaEnabled = true; me.mfaSetupRequired = false;
+      renderRecovery(box, r.recoveryCodes);
+    }) }, 'Turn on two-factor')));
+}
+
+function renderRecovery(box, codes) {
+  const text = codes.join('\n');
+  const done = h('button', { class: 'btn primary', disabled: true, onclick: () => { location.hash = '#/overview'; route(); } }, 'Continue');
+  const tick = h('input', { type: 'checkbox', onchange: (e) => { done.disabled = !e.target.checked; }, style: 'width:auto' });
+  box.replaceChildren(h('div', { class: 'card stack' },
+    h('h2', {}, 'Two-factor is on. Save your recovery codes.'),
+    h('p', { class: 'muted' }, 'If you lose your phone or app, each of these codes lets you sign in once. They are shown only now. Save them somewhere safe that is not on this iPad only (for example a password manager).'),
+    h('pre', { style: 'font-size:16px;line-height:1.8;margin:0' }, text),
+    h('div', { class: 'row' }, copyBtn(() => text, 'Copy codes')),
+    h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--text)' }, tick, 'I have saved these codes'),
+    done));
+}
+
+function renderMfaOn(box) {
+  const pw = h('input', { type: 'password', autocomplete: 'current-password' });
+  const code = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code' });
+  box.append(h('div', { class: 'card stack' },
+    h('h2', {}, h('span', { class: 'ok' }, 'Two-factor sign-in is on')),
+    h('p', { class: 'muted' }, 'Turning it off needs your password and a current code. It cannot be turned off while the server requires it for owner and admin accounts.'),
+    h('label', {}, 'Password', pw), h('label', {}, 'Current code', code),
+    h('button', { class: 'btn danger', onclick: (e) => {
+      if (!confirm('Turn two-factor off for this account?')) return;
+      run(e.target, async () => { await post('/api/auth/mfa/disable', { password: pw.value, code: code.value }); me.mfaEnabled = false; toast('Two-factor is off.'); route(); });
+    } }, 'Turn off two-factor')));
 }
 
 /* ---------- start ---------- */
