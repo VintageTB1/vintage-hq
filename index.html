@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Vintage HQ</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="loginForm" class="card login-card" autocomplete="on">
+    <div class="brand">VINTAGE <span>HQ</span></div>
+    <p class="muted">Team sign-in</p>
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <label id="codeRow" hidden>Authenticator or recovery code<input name="code" inputmode="numeric" autocomplete="one-time-code"></label>
+    <p id="loginError" class="error" role="alert"></p>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">VINTAGE <span>HQ</span></div>
+    <nav id="nav">
+      <a href="#/overview" data-r="overview">Overview</a>
+      <a href="#/ai" data-r="ai">AI workforce</a>
+      <a href="#/integrations" data-r="integrations">Integrations</a>
+    </nav>
+    <div class="who"><span id="whoName" class="muted"></span> <button id="logout" class="btn small">Sign out</button></div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
