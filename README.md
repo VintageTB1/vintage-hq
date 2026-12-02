@@ -11,9 +11,10 @@ It talks only to the Vintage API (`vintage-backend`) and signs in with the `va_h
 - Client Acquisition: prospects (add, CSV import, score, research brief with sources), drafts you approve, test-copy sending, reply logging, do-not-contact list, sending settings, report
 - Workflows: plain-words steps, dry run / test / live, run history, pause all
 - Audit log
+- Owner tasks: payment proofs (open proof, verify only after bank confirmation, reject), custom orders (quote, start, deliver, cancel, messages), projects (create, status, milestones, revisions, updates, messages), client onboarding forms (read, approve, ask for changes, countersign, notes), handovers (create, checklist, next step, feedback)
 
 ## Not built yet
-Recruitment, reports.
+Recruitment, reports. Not in HQ yet: preparing per-client agreement details, adding handover deliverables, per-client service editing, invoices and books.
 
 ## Rules this site follows
 - No API keys, secrets or provider addresses in this repo. Keys are typed into the console and stored sealed by the API.
