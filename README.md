@@ -7,10 +7,10 @@ It talks only to the Vintage API (`vintage-backend`) and signs in with the `va_h
 - Team sign-in (with the two-factor code step when the account has two-factor on)
 - Overview (numbers the person's role is allowed to see)
 - AI workforce: AI workers (six starter workers, added switched off), providers (add, key, test, switch on with the monthly cap confirmed, default, kill switch), approvals, usage
-- Integrations list (read only)
+- Integrations: add, edit, save keys (sealed), test, switch on with the monthly cost confirmed; features (what a department can do with a tool)
 
 ## Not built yet
-Two-factor setup screen, integration editing, workflows screen, Client Acquisition, recruitment, reports, audit log view.
+Workflows screen, Client Acquisition, recruitment, reports, audit log view.
 
 ## Rules this site follows
 - No API keys, secrets or provider addresses in this repo. Keys are typed into the console and stored sealed by the API.

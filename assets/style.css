@@ -45,3 +45,5 @@ th{color:var(--muted);font-weight:500}
 .small-note{font-size:12px;color:var(--muted)}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:10px 16px;border-radius:8px;z-index:20;max-width:90vw}
 .toast.bad{border-color:var(--bad)}
+label.check{display:flex;align-items:center;gap:8px;color:var(--text)}
+label.check input{width:auto}

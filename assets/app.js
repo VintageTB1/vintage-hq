@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: sign-in, overview, AI workforce console, integrations list.
+/* Vintage HQ: sign-in, overview, AI workforce console, integrations and features, security.
    Talks only to the Vintage API with the va_hq cookie. No keys live in this code. All text is inserted
    with textContent, never as HTML, so nothing returned by the API can run as script. */
 
@@ -119,15 +119,160 @@ async function overview(view) {
   view.replaceChildren(...kids);
 }
 
-/* ---------- integrations (read only for now) ---------- */
+/* ---------- integrations: tools and features ---------- */
 async function integrations(view) {
+  const tab = location.hash.split('/')[2] || 'tools';
+  const tabs = [['tools', 'Tools'], ['features', 'Features']];
+  const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: k === tab ? 'on' : '', onclick: () => { location.hash = '#/integrations/' + k; } }, l)));
+  const body = h('div', {});
+  view.replaceChildren(h('h1', {}, 'Integrations'), bar, body);
+  await (tab === 'features' ? tabFeatures : tabTools)(body);
+}
+
+/* Reads a JSON settings box. Returns the object, or null (after telling the person) when it is not valid. */
+function readConfig(box) {
+  const raw = box.value.trim() || '{}';
+  try {
+    const v = JSON.parse(raw);
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
+    return v;
+  } catch { toast('Settings must be valid JSON in curly braces, for example {"from": "hello@example.com"}. Never put keys here.', true); return null; }
+}
+const prettyConfig = (c) => (c && Object.keys(c).length ? JSON.stringify(c, null, 2) : '');
+
+async function tabTools(box) {
   const { integrations: list } = await get('/api/admin/integrations');
-  const rows = list.map((i) => h('tr', {}, h('td', {}, i.name), h('td', {}, i.category), h('td', {}, pill(i.status)),
-    h('td', {}, money(i.monthlyCostCents) + '/mo'), h('td', {}, i.needsSecret ? (i.secretSet ? 'key set (...' + i.secretHint + ')' : 'no key') : 'no key needed'), h('td', {}, i.testedAt ? when(i.testedAt) : 'not tested')));
-  view.replaceChildren(h('h1', {}, 'Integrations'),
-    h('p', { class: 'small-note' }, 'Read only for now. Adding, testing and switching these on is the next piece. Nothing here is live unless you switched it on yourself.'),
-    list.length ? h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Tool', 'Category', 'Status', 'Cost', 'Key', 'Tested'].map((x) => h('th', {}, x)))), h('tbody', {}, rows)))
-      : h('p', { class: 'muted' }, 'No integrations recorded yet.'));
+  const kids = [h('p', { class: 'small-note' }, 'A tool stays off until you put it in test mode, mark it tested and switch it on yourself. If it costs money, you confirm the exact monthly amount first. Keys are stored sealed and are never shown again. Changing the cost or settings of a live tool puts it back in test mode.')];
+  for (const i of list) kids.push(toolCard(i));
+  if (!list.length) kids.push(h('p', { class: 'muted' }, 'No tools yet. Add one below. It starts switched off.'));
+
+  const f = h('form', { class: 'card form', onsubmit: (ev) => {
+    ev.preventDefault(); const x = ev.target;
+    const config = readConfig(x.config); if (!config) return;
+    run(x.querySelector('button[type=submit]'), async () => {
+      await post('/api/admin/integrations', { key: x.key.value.trim(), name: x.name.value.trim(), category: x.category.value.trim() || 'other',
+        monthlyCostCents: toCents(x.cost.value || 0), costNote: x.note.value.trim(), needsSecret: x.needsSecret.checked, config });
+      toast('Tool added (switched off).'); refresh();
+    });
+  } },
+  h('h3', {}, 'Add a tool'),
+  h('div', { class: 'two' }, h('label', {}, 'Key (lowercase letters, numbers, - _)', h('input', { name: 'key', required: true, placeholder: 'apollo' })), h('label', {}, 'Name', h('input', { name: 'name', required: true, placeholder: 'Apollo' }))),
+  h('div', { class: 'two' }, h('label', {}, 'Category', h('input', { name: 'category', placeholder: 'prospecting' })), h('label', {}, 'Monthly cost, $ (0 if free)', h('input', { name: 'cost', type: 'number', step: '0.01', min: '0', value: '0' }))),
+  h('label', {}, 'Cost note (plan name, limits, billing date)', h('input', { name: 'note', maxlength: '300' })),
+  h('label', { class: 'check' }, h('input', { name: 'needsSecret', type: 'checkbox', checked: true }), 'This tool needs a key or password'),
+  h('label', {}, 'Settings (optional, JSON, never keys)', h('textarea', { name: 'config', placeholder: '{}' })),
+  h('button', { class: 'btn primary', type: 'submit' }, 'Add tool'));
+  kids.push(f);
+  box.replaceChildren(h('div', { class: 'stack' }, kids));
+}
+
+function toolCard(i) {
+  const name = h('input', { value: i.name, maxlength: '80' });
+  const cost = h('input', { type: 'number', step: '0.01', min: '0', value: (i.monthlyCostCents / 100).toString() });
+  const note = h('input', { value: i.costNote || '', maxlength: '300' });
+  const cfg = h('textarea', { spellcheck: 'false' }); cfg.value = prettyConfig(i.config);
+  const keyInput = h('input', { type: 'password', placeholder: 'Paste the key', autocomplete: 'off' });
+  const save = (e) => {
+    const config = readConfig(cfg); if (!config) return;
+    run(e.target, async () => {
+      await patch(`/api/admin/integrations/${i.key}`, { name: name.value.trim(), monthlyCostCents: toCents(cost.value || 0), costNote: note.value.trim(), config });
+      toast('Saved.' + (i.status === 'live' ? ' If the cost or settings changed, it went back to test mode.' : '')); refresh();
+    });
+  };
+  const keyLine = i.needsSecret ? (i.secretSet ? 'Key set (ends ' + i.secretHint + ')' : 'No key yet') : 'No key needed';
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, i.name + ' ', pill(i.status)), h('span', { class: 'small-note' }, i.category + ' - ' + i.key)), h('div', { class: 'small-note' }, money(i.monthlyCostCents) + ' a month')),
+    h('div', { class: 'small-note' }, keyLine + ' - ' + (i.testedAt ? 'tested ' + when(i.testedAt) : 'not tested')),
+    h('div', { class: 'two' }, h('label', {}, 'Name', name), h('label', {}, 'Monthly cost, $', cost)),
+    h('label', {}, 'Cost note', note),
+    h('label', {}, 'Settings (JSON, never keys)', cfg),
+    i.needsSecret && h('div', { class: 'row' }, keyInput, h('button', { class: 'btn small', onclick: (e) => {
+      if (!keyInput.value) { toast('Paste the key first.', true); return; }
+      run(e.target, async () => { await post(`/api/admin/integrations/${i.key}/secret`, { secret: keyInput.value }); keyInput.value = ''; toast('Key saved. It is stored sealed and never shown again.' + (i.status === 'live' ? ' It went back to test mode.' : '')); refresh(); });
+    } }, i.secretSet ? 'Replace key' : 'Save key')),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', onclick: save }, 'Save changes'),
+      i.status === 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/integrations/${i.key}`, { status: 'test' }); refresh(); }) }, 'Put in test mode'),
+      i.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post(`/api/admin/integrations/${i.key}/mark-tested`); toast('Marked as tested. Only do this after you really tried it.'); refresh(); }) }, 'I tested it'),
+      i.status === 'test' && h('button', { class: 'btn small primary', onclick: (e) => {
+        const c = i.monthlyCostCents;
+        if (!confirm(c > 0 ? `Switch ${i.name} on? It costs ${money(c)} a month.` : `Switch ${i.name} on? It has no monthly cost recorded.`)) return;
+        run(e.target, async () => { await patch(`/api/admin/integrations/${i.key}`, { status: 'live', acknowledgeCostCents: c }); toast(i.name + ' is on.'); refresh(); });
+      } }, 'Switch on'),
+      i.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/integrations/${i.key}`, { status: 'off' }); refresh(); }) }, 'Switch off')),
+    h('div', { class: 'small-note' }, 'Changes last saved ' + when(i.updatedAt) + (i.updatedBy ? ' by ' + i.updatedBy : '') + '. Save your edits before switching on.'));
+}
+
+async function tabFeatures(box) {
+  const [{ features }, { integrations: tools }, { providers }, deps] = await Promise.all([
+    get('/api/admin/features'), get('/api/admin/integrations'), get('/api/admin/ai/providers'),
+    get('/api/admin/org/departments').catch(() => ({ departments: [] }))]);
+  const depList = deps.departments || [];
+  const depName = (id) => { const d = depList.find((x) => x.id === id); return d ? d.name : id == null ? 'No department' : 'Department ' + id; };
+  const kids = [h('p', { class: 'small-note' }, 'A feature is one thing a department can do with a tool, for example "find prospects" using a prospecting tool. New features start off and need your approval each time they act. A feature can only go live when the tool it uses is live.')];
+  for (const x of features) kids.push(featureCard(x, depName(x.departmentId), [...tools.map((t) => [t.key, t.status]), ...providers.map((p) => [p.key, p.status])]));
+  if (!features.length) kids.push(h('p', { class: 'muted' }, 'No features yet. Add one below. It starts switched off.'));
+
+  const toolSel = h('select', { name: 'toolKey' });
+  const fillTools = (type) => {
+    const src = type === 'integration' ? tools : type === 'ai_provider' ? providers : [];
+    toolSel.replaceChildren(...src.map((t) => h('option', { value: t.key }, t.name + ' (' + t.status + ')')));
+    toolSel.disabled = src.length === 0;
+  };
+  const typeSel = h('select', { name: 'toolType', onchange: (e) => fillTools(e.target.value) },
+    h('option', { value: 'none' }, 'No tool'), h('option', { value: 'integration' }, 'A tool from the Tools tab'), h('option', { value: 'ai_provider' }, 'An AI provider'));
+  fillTools('none');
+  const f = h('form', { class: 'card form', onsubmit: (ev) => {
+    ev.preventDefault(); const x = ev.target;
+    const config = readConfig(x.config); if (!config) return;
+    const type = typeSel.value;
+    if (type !== 'none' && !toolSel.value) { toast('Add that kind of tool first, or pick "No tool".', true); return; }
+    run(x.querySelector('button[type=submit]'), async () => {
+      await post('/api/admin/features', { key: x.key.value.trim(), name: x.name.value.trim(), description: x.description.value.trim(), toolType: type,
+        toolKey: type === 'none' ? null : toolSel.value, departmentId: x.department.value ? Number(x.department.value) : null, config });
+      toast('Feature added (switched off, needs approval).'); refresh();
+    });
+  } },
+  h('h3', {}, 'Add a feature'),
+  h('div', { class: 'two' }, h('label', {}, 'Key (lowercase letters, numbers, - _)', h('input', { name: 'key', required: true, placeholder: 'find-prospects' })), h('label', {}, 'Name', h('input', { name: 'name', required: true, placeholder: 'Find prospects' }))),
+  h('label', {}, 'What it does', h('textarea', { name: 'description', maxlength: '500' })),
+  h('div', { class: 'two' }, h('label', {}, 'Uses', typeSel), h('label', {}, 'Which one', toolSel)),
+  h('label', {}, 'Department', h('select', { name: 'department' }, h('option', { value: '' }, 'No department yet'), depList.map((d) => h('option', { value: d.id }, d.name)))),
+  h('label', {}, 'Settings (optional, JSON, never keys)', h('textarea', { name: 'config', placeholder: '{}' })),
+  h('button', { class: 'btn primary', type: 'submit' }, 'Add feature'));
+  kids.push(f);
+  box.replaceChildren(h('div', { class: 'stack' }, kids));
+}
+
+function featureCard(x, dep, toolStates) {
+  const name = h('input', { value: x.name, maxlength: '80' });
+  const desc = h('textarea', {}); desc.value = x.description || '';
+  const cfg = h('textarea', { spellcheck: 'false' }); cfg.value = prettyConfig(x.config);
+  const approval = h('input', { type: 'checkbox', checked: x.requiresApproval });
+  const toolStatus = x.toolType === 'none' ? null : (toolStates.find(([k]) => k === x.toolKey) || [])[1] || 'missing';
+  const save = (e) => {
+    const config = readConfig(cfg); if (!config) return;
+    if (x.requiresApproval && !approval.checked && !confirm('Let this feature act without asking you first each time?')) return;
+    run(e.target, async () => {
+      await patch(`/api/admin/features/${x.key}`, { name: name.value.trim(), description: desc.value.trim(), config, requiresApproval: approval.checked });
+      toast('Saved.' + (x.status === 'live' ? ' If its settings or approval rule changed, it went back to test mode.' : '')); refresh();
+    });
+  };
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, x.name + ' ', pill(x.status)), h('span', { class: 'small-note' }, dep + ' - ' + x.key)),
+      h('div', { class: 'small-note' }, x.toolType === 'none' ? 'No tool' : (x.toolType === 'ai_provider' ? 'AI provider: ' : 'Tool: ') + x.toolKey + ' (' + toolStatus + ')')),
+    h('div', { class: 'small-note' }, x.testedAt ? 'Tested ' + when(x.testedAt) : 'Not tested yet'),
+    h('label', {}, 'Name', name), h('label', {}, 'What it does', desc), h('label', {}, 'Settings (JSON, never keys)', cfg),
+    h('label', { class: 'check' }, approval, 'Needs my approval each time it acts'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', onclick: save }, 'Save changes'),
+      x.status === 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { status: 'test' }); refresh(); }) }, 'Put in test mode'),
+      x.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { tested: true }); toast('Marked as tested. Only do this after you really tried it.'); refresh(); }) }, 'I tested it'),
+      x.status === 'test' && h('button', { class: 'btn small primary', onclick: (e) => {
+        if (!confirm(`Switch ${x.name} on?` + (x.requiresApproval ? ' It will still ask for your approval each time it acts.' : ' It will act without asking first.'))) return;
+        run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { status: 'live' }); toast(x.name + ' is on.'); refresh(); });
+      } }, 'Switch on'),
+      x.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { status: 'off' }); refresh(); }) }, 'Switch off')));
 }
 
 /* ---------- AI workforce ---------- */
