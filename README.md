@@ -8,9 +8,12 @@ It talks only to the Vintage API (`vintage-backend`) and signs in with the `va_h
 - Overview (numbers the person's role is allowed to see)
 - AI workforce: AI workers (six starter workers, added switched off), providers (add, key, test, switch on with the monthly cap confirmed, default, kill switch), approvals, usage
 - Integrations: add, edit, save keys (sealed), test, switch on with the monthly cost confirmed; features (what a department can do with a tool)
+- Client Acquisition: prospects (add, CSV import, score, research brief with sources), drafts you approve, test-copy sending, reply logging, do-not-contact list, sending settings, report
+- Workflows: plain-words steps, dry run / test / live, run history, pause all
+- Audit log
 
 ## Not built yet
-Workflows screen, Client Acquisition, recruitment, reports, audit log view.
+Recruitment, reports.
 
 ## Rules this site follows
 - No API keys, secrets or provider addresses in this repo. Keys are typed into the console and stored sealed by the API.

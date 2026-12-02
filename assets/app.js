@@ -98,7 +98,7 @@ function route() {
   if (me && me.mfaSetupRequired) r = 'security';
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.r === r));
   const view = $('#view'); view.replaceChildren(h('p', { class: 'muted' }, 'Loading...'));
-  const page = { overview, ai, integrations, security }[r] || overview;
+  const page = { overview, ai, integrations, security, ...(window.HQ_PAGES || {}) }[r] || overview;
   page(view).catch((e) => { view.replaceChildren(h('div', { class: 'banner bad' }, e.status === 403 ? 'This part is for the owner account only.' : e.message)); });
 }
 
