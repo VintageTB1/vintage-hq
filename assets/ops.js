@@ -363,3 +363,28 @@ async function refundPage(view, id) {
   kids.push(h('div', { class: 'card tablewrap' }, h('h3', {}, 'History'), h('table', {}, h('tbody', {}, d.events.slice().reverse().map((e) => h('tr', {}, h('td', {}, when(e.at)), h('td', {}, e.actor), h('td', {}, label(e.action)), h('td', { class: 'small-note' }, e.detail || '')))))));
   view.replaceChildren(h('div', { class: 'stack' }, kids));
 }
+
+/* =============================== chatbot usage =============================== */
+/* Every chatbot care plan includes a number of conversations a month. Chatbots do not report in by themselves yet,
+   so you type in the month's count here. Extra conversations are invoiced by hand, once, after the month has finished. */
+OPS.usage = async function usage(view) {
+  const wanted = location.hash.split('/')[2];
+  const d = await get('/api/admin/usage' + (wanted ? '?period=' + encodeURIComponent(wanted) : ''));
+  const month = h('input', { type: 'month', value: d.period, max: d.thisMonth, onchange: (e) => { if (e.target.value) location.hash = '#/usage/' + e.target.value; } });
+  const finished = d.period < d.thisMonth;
+  view.replaceChildren(h('h1', {}, 'Chatbot usage'),
+    small('Each chatbot care plan includes a number of conversations a month. A conversation is one visitor chat session, however many messages it has. Extra conversations cost ' + usd(d.blockCents) + ' per ' + d.block + '. Type in the count from the chatbot, then invoice the extra once the month has finished.'),
+    h('div', { class: 'row' }, h('label', {}, 'Month ', month)),
+    d.rows.length ? h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Client', 'Plan', 'Included', 'Conversations', 'Extra', 'To invoice', ''].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.rows.map((x) => {
+        const count = h('input', { type: 'number', min: '0', step: '1', value: x.conversations == null ? '' : String(x.conversations), disabled: !!x.invoice, style: 'width:7rem' });
+        return h('tr', {}, h('td', {}, x.clientName), h('td', {}, x.plan), h('td', {}, String(x.included)), h('td', {}, count),
+          h('td', {}, x.conversations == null ? '-' : String(x.extra)), h('td', {}, x.conversations == null ? '-' : x.overageCents ? usd(x.overageCents) : 'nothing'),
+          h('td', {}, x.invoice ? h('a', { href: '#/payments/all' }, 'Invoiced ' + x.invoice) : h('span', { class: 'row' },
+            h('button', { class: 'btn small', onclick: (e) => { const n = Number(count.value); if (count.value === '' || !Number.isInteger(n) || n < 0) { toast('Enter a whole number of conversations.', true); return; }
+              run(e.target, async () => { await post(`/api/admin/usage/${x.subscription}/${d.period}`, { conversations: n }); toast('Saved.'); refresh(); }); } }, 'Save'),
+            x.overageCents ? h('button', { class: 'btn small primary', disabled: !finished, title: finished ? '' : 'Wait until the month has finished.', onclick: (e) => {
+              if (!confirm('Invoice ' + usd(x.overageCents) + ' to ' + x.clientName + ' for ' + x.extra + ' extra conversations? The client is emailed.')) return;
+              run(e.target, async () => { const r = await post(`/api/admin/usage/${x.subscription}/${d.period}/invoice`, {}); toast('Invoice ' + r.invoice.id + ' issued.'); refresh(); }); } }, 'Invoice extra') : null)));
+      })))) : h('p', { class: 'muted' }, 'No active chatbot care plans yet.'));
+};
