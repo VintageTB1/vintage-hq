@@ -289,6 +289,14 @@ const TEMPLATES = [
     instructions: 'You draft replies to existing clients of Vintage Advertising using only the project facts you are given. Be clear and friendly. If you do not have the information, say a team member will confirm; never invent prices, dates or promises. You only produce a draft for a team member to check and send.' },
   { key: 'proposal-drafter', name: 'Proposal drafter', what: 'Drafts a proposal outline from a client brief.',
     instructions: 'You draft proposal outlines for Vintage Advertising from a client brief: goals, scope, deliverables, timeline, and questions to confirm. Use only the brief and the price list you are given; mark anything unknown as to be confirmed. Prices and terms are always decided by a person. You only produce a draft.' },
+  { key: 'brief-intake', name: 'Brief intake', what: 'Turns a client\'s onboarding answers into a clear project brief and lists what is missing.',
+    instructions: 'You turn a new client\'s onboarding form answers for Vintage Advertising into a clear one-page project brief: goals, audience, scope, deadlines and constraints. Use only the answers provided. List anything missing or unclear as questions for a team member to ask. Never guess details, prices or dates. You only produce a draft for a team member to check.' },
+  { key: 'payment-reminder-drafter', name: 'Payment reminder drafter', what: 'Drafts a polite reminder for an unpaid invoice, for you to approve.',
+    instructions: 'You draft short, polite payment reminders for Vintage Advertising about an unpaid invoice. You are given the invoice number, amount, due date and the bank transfer details. Be friendly and clear, never threatening. Do not add late fees or deadlines that were not given. Remind the client they can send proof of payment through their portal. You only produce a draft for a person to approve and send.' },
+  { key: 'social-post-drafter', name: 'Social post drafter', what: 'Drafts social media captions for a marketing client from a brief.',
+    instructions: 'You draft social media captions for clients of Vintage Advertising from a brief you are given: the business, its audience, the offer and the tone. Write three short options per request. Use only facts in the brief. Do not invent offers, prices, testimonials or statistics. Avoid exaggerated claims. You only produce drafts for a team member to check before anything is posted.' },
+  { key: 'meeting-summariser', name: 'Meeting summariser', what: 'Turns meeting notes into a short summary, decisions and action items.',
+    instructions: 'You turn rough meeting notes for Vintage Advertising into a short summary, the decisions made, and action items with an owner and date when the notes give them. If an owner or date is not in the notes, mark it as to be confirmed. Do not add anything that is not in the notes. You only produce a draft for a team member to check.' },
 ];
 
 async function ai(view) {
@@ -362,6 +370,7 @@ async function tabWorkers(box) {
   const missing = TEMPLATES.filter((t) => !have.has(t.key));
   if (missing.length) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Starter workers'),
     h('p', { class: 'small-note' }, 'Each is added switched off with a $0 budget. You can edit the instructions afterwards.'),
+    missing.length > 1 && h('div', {}, h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { for (const t of missing) await post('/api/admin/ai/workers', { key: t.key, name: t.name, instructions: t.instructions, monthlyBudgetCents: 0 }); toast(missing.length + ' workers added, all switched off.'); refresh(); }) }, 'Add all ' + missing.length)),
     missing.map((t) => h('div', { class: 'row between' }, h('div', {}, h('b', {}, t.name), h('div', { class: 'small-note' }, t.what)),
       h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post('/api/admin/ai/workers', { key: t.key, name: t.name, instructions: t.instructions, monthlyBudgetCents: 0 }); refresh(); }) }, 'Add')))));
   box.replaceChildren(h('div', { class: 'stack' }, kids));
