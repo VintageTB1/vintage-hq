@@ -307,3 +307,59 @@ async function handoverPage(view, id) {
   kids.push(h('div', { class: 'card tablewrap' }, h('h3', {}, 'History'), h('table', {}, h('tbody', {}, d.history.slice().reverse().slice(0, 30).map((e) => h('tr', {}, h('td', {}, when(e.at)), h('td', {}, e.actor), h('td', {}, e.action), h('td', { class: 'small-note' }, e.note || '')))))));
   view.replaceChildren(h('div', { class: 'stack' }, kids));
 }
+
+/* =============================== refunds =============================== */
+/* Clients ask from their portal. The owner reviews, decides the amount, sends the bank transfer and then records it here.
+   Nothing here moves money: the transfer is made in the real bank. Marking it sent is what updates the books. */
+const REFUND_TABS = [['new', 'New'], ['approved', 'To send'], ['done', 'Done'], ['all', 'All']];
+OPS.refunds = async function refunds(view) {
+  const parts = location.hash.split('/');
+  if (parts[2] && !REFUND_TABS.some(([k]) => k === parts[2])) return refundPage(view, parts[2]);
+  const tab = parts[2] || 'new';
+  const { refunds: list, counts, overdue } = await get('/api/admin/refunds');
+  const n = (...s) => s.reduce((a, k) => a + (counts[k] || 0), 0);
+  const groups = { new: ['requested', 'under_review'], approved: ['approved'], done: ['paid', 'rejected', 'withdrawn'] };
+  const show = tab === 'all' ? list : list.filter((x) => (groups[tab] || []).includes(x.status));
+  view.replaceChildren(h('h1', {}, 'Refunds'),
+    tabBar([['new', 'New (' + n('requested', 'under_review') + ')'], ['approved', 'To send (' + n('approved') + ')'], ['done', 'Done'], ['all', 'All']], tab, '#/refunds/'),
+    ...(overdue ? [h('div', { class: 'banner bad' }, overdue + ' approved refund' + (overdue > 1 ? 's are' : ' is') + ' past the 1 to 2 working day promise. Send ' + (overdue > 1 ? 'them' : 'it') + ' now.')] : []),
+    small('Clients ask for a refund from their portal. You decide the amount, send the bank transfer yourself, then record it here with the bank reference. Recording it is what updates the books.'),
+    show.length ? h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Request', 'Client', 'Invoice', 'Paid', 'Refund', 'Status', 'Asked'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, show.map((x) => h('tr', {}, h('td', {}, h('a', { href: '#/refunds/' + x.id }, x.id)), h('td', {}, x.clientName), h('td', {}, x.invoice),
+        h('td', {}, usd(x.invoiceCents, x.currency)), h('td', {}, x.approvedCents != null ? usd(x.approvedCents, x.currency) : 'policy ' + usd(x.suggestedCents, x.currency)),
+        h('td', {}, tag(x.status, ['paid'], ['rejected']), x.overdue ? ' overdue' : ''), h('td', {}, when(x.requestedAt))))))) : h('p', { class: 'muted' }, 'Nothing here.'));
+};
+
+async function refundPage(view, id) {
+  const d = await get('/api/admin/refunds/' + id);
+  const r = d.refund; const p = d.policy; const kids = [back('#/refunds', 'All refunds')];
+  kids.push(h('div', { class: 'card stack' }, h('div', { class: 'row between' }, h('h2', {}, r.id + ' - ' + r.clientName + ' '), tag(r.status, ['paid'], ['rejected'])), small(r.clientEmail),
+    small('Invoice ' + r.invoice + ': ' + r.description + ' - paid ' + usd(r.invoiceCents, r.currency) + (d.refundedBefore ? ' (' + usd(d.refundedBefore, r.currency) + ' already refunded)' : '')),
+    h('div', {}, h('b', {}, 'Why the client asked: '), r.reason), small('Asked ' + when(r.requestedAt)),
+    h('div', { class: 'row' }, d.proofs.map((x) => h('button', { class: 'btn small', onclick: () => viewFile(`/api/admin/proofs/${x.id}/file`, x.filename) }, 'Open proof ' + x.filename))),
+    h('div', { class: 'row' }, h('a', { class: 'btn small', href: '#/payments/all' }, 'Payments'))));
+  kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'What the policy says'), h('div', {}, 'Policy amount: ', h('b', {}, usd(r.suggestedCents, r.currency))), p.notes.map((x) => small(x))));
+
+  const note = h('textarea', { placeholder: 'Note to the client (required to reject, or when the amount is not the policy amount)' });
+  const amt = h('input', { type: 'number', min: '0', step: '0.01', value: (r.suggestedCents / 100).toFixed(2) });
+  if (['requested', 'under_review'].includes(r.status)) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Decide'),
+    h('label', {}, 'Refund amount (' + r.currency + ')', amt), note,
+    h('div', { class: 'row' },
+      r.status === 'requested' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post(`/api/admin/refunds/${id}/start-review`, {}); toast('Marked as being reviewed.'); refresh(); }) }, 'Start review'),
+      h('button', { class: 'btn small primary', onclick: (e) => { const cents = toCents(amt.value); if (!cents) { toast('Enter the refund amount.', true); return; }
+        if (!confirm('Approve ' + usd(cents, r.currency) + '? The client is told, and you should send the transfer within 1 to 2 working days.')) return;
+        run(e.target, async () => { await post(`/api/admin/refunds/${id}/approve`, { amountCents: cents, note: note.value.trim() }); toast('Approved. The client was told.'); refresh(); }); } }, 'Approve'),
+      h('button', { class: 'btn small danger', onclick: (e) => { if (!note.value.trim()) { toast('Write the reason. The client will read it.', true); return; }
+        if (!confirm('Reject this request?')) return; run(e.target, async () => { await post(`/api/admin/refunds/${id}/reject`, { note: note.value.trim() }); toast('Rejected. The client was told.'); refresh(); }); } }, 'Reject'))));
+
+  const ref = h('input', { placeholder: 'Bank reference of your transfer', maxlength: '100' });
+  if (r.status === 'approved') kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Send the money'),
+    h('div', {}, 'Approved: ', h('b', {}, usd(r.approvedCents, r.currency)), ' - send by ', h('b', {}, day(r.dueBy)), r.overdue ? h('b', {}, ' (overdue)') : null),
+    small('Pay it by bank transfer to the account the client paid from. Then enter the reference below. This records the refund in the books and emails the client.'), r.decisionNote ? small('Your note: ' + r.decisionNote) : null, ref,
+    h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => { if (!ref.value.trim()) { toast('Enter the bank reference.', true); return; }
+      if (!confirm('I have sent ' + usd(r.approvedCents, r.currency) + ' from the bank. Record it?')) return; run(e.target, async () => { await post(`/api/admin/refunds/${id}/mark-sent`, { reference: ref.value.trim() }); toast('Recorded. The client was told.'); refresh(); }); } }, 'Mark as sent'))));
+  if (r.status === 'paid') kids.push(h('div', { class: 'card' }, small('Sent ' + when(r.sentAt) + ' - ' + usd(r.approvedCents, r.currency) + ' - bank reference ' + r.bankReference)));
+  if (r.status === 'rejected') kids.push(h('div', { class: 'card' }, small('Rejected. Reason given to the client: ' + r.decisionNote)));
+  kids.push(h('div', { class: 'card tablewrap' }, h('h3', {}, 'History'), h('table', {}, h('tbody', {}, d.events.slice().reverse().map((e) => h('tr', {}, h('td', {}, when(e.at)), h('td', {}, e.actor), h('td', {}, label(e.action)), h('td', { class: 'small-note' }, e.detail || '')))))));
+  view.replaceChildren(h('div', { class: 'stack' }, kids));
+}
