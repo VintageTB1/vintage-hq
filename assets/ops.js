@@ -372,19 +372,32 @@ OPS.usage = async function usage(view) {
   const d = await get('/api/admin/usage' + (wanted ? '?period=' + encodeURIComponent(wanted) : ''));
   const month = h('input', { type: 'month', value: d.period, max: d.thisMonth, onchange: (e) => { if (e.target.value) location.hash = '#/usage/' + e.target.value; } });
   const finished = d.period < d.thisMonth;
+  const makeKey = (x) => (e) => {
+    if (x.reporting && !confirm('Make a new key for ' + x.clientName + '? The current key stops working straight away.')) return;
+    run(e.target, async () => {
+      const r = await post(`/api/admin/usage/${x.subscription}/key`, {});
+      const box = h('input', { readonly: true, value: r.key, style: 'width:100%;font-family:monospace', onclick: (ev) => ev.target.select() });
+      document.getElementById('usageKey')?.remove();
+      view.prepend(h('div', { class: 'card', id: 'usageKey' }, h('strong', {}, 'Key for ' + x.clientName), small(r.note + ' Put it in the chatbot\'s server settings as a secret.'), box,
+        h('button', { class: 'btn small', onclick: () => { document.getElementById('usageKey').remove(); refresh(); } }, 'I have copied it')));
+      box.select();
+    });
+  };
+  const status = (x) => !x.reporting ? h('span', { class: 'muted' }, 'Not connected') : x.reporting.lastSeen ? h('span', {}, 'Reporting, last ' + when(x.reporting.lastSeen)) : h('span', { class: 'muted' }, 'Key made, nothing received yet');
   view.replaceChildren(h('h1', {}, 'Chatbot usage'),
-    small('Each chatbot care plan includes a number of conversations a month. A conversation is one visitor chat session, however many messages it has. Extra conversations cost ' + usd(d.blockCents) + ' per ' + d.block + '. Type in the count from the chatbot, then invoice the extra once the month has finished.'),
+    small('Each chatbot care plan includes a number of conversations a month. A conversation is one visitor chat session, however many messages it has. Extra conversations cost ' + usd(d.blockCents) + ' per ' + d.block + '. Connected chatbots report their own conversations. Type a count only to override what was reported (leave it empty to use the reported figure). Invoice the extra once the month has finished.'),
     h('div', { class: 'row' }, h('label', {}, 'Month ', month)),
-    d.rows.length ? h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Client', 'Plan', 'Included', 'Conversations', 'Extra', 'To invoice', ''].map((x) => h('th', {}, x)))),
+    d.rows.length ? h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Client', 'Plan', 'Included', 'Reported', 'Typed count', 'Total', 'Extra', 'To invoice', 'Chatbot', ''].map((x) => h('th', {}, x)))),
       h('tbody', {}, d.rows.map((x) => {
-        const count = h('input', { type: 'number', min: '0', step: '1', value: x.conversations == null ? '' : String(x.conversations), disabled: !!x.invoice, style: 'width:7rem' });
-        return h('tr', {}, h('td', {}, x.clientName), h('td', {}, x.plan), h('td', {}, String(x.included)), h('td', {}, count),
-          h('td', {}, x.conversations == null ? '-' : String(x.extra)), h('td', {}, x.conversations == null ? '-' : x.overageCents ? usd(x.overageCents) : 'nothing'),
+        const count = h('input', { type: 'number', min: '0', step: '1', value: x.typed == null ? '' : String(x.typed), disabled: !!x.invoice, style: 'width:6rem' });
+        return h('tr', {}, h('td', {}, x.clientName), h('td', {}, x.plan), h('td', {}, String(x.included)), h('td', {}, String(x.reported)), h('td', {}, count),
+          h('td', {}, x.conversations == null ? '-' : String(x.conversations)), h('td', {}, x.conversations == null ? '-' : String(x.extra)),
+          h('td', {}, x.conversations == null ? '-' : x.overageCents ? usd(x.overageCents) : 'nothing'), h('td', {}, status(x)),
           h('td', {}, x.invoice ? h('a', { href: '#/payments/all' }, 'Invoiced ' + x.invoice) : h('span', { class: 'row' },
-            h('button', { class: 'btn small', onclick: (e) => { const n = Number(count.value); if (count.value === '' || !Number.isInteger(n) || n < 0) { toast('Enter a whole number of conversations.', true); return; }
+            h('button', { class: 'btn small', onclick: (e) => { const raw = count.value.trim(); const n = raw === '' ? null : Number(raw); if (n !== null && (!Number.isInteger(n) || n < 0)) { toast('Enter a whole number of conversations.', true); return; }
               run(e.target, async () => { await post(`/api/admin/usage/${x.subscription}/${d.period}`, { conversations: n }); toast('Saved.'); refresh(); }); } }, 'Save'),
             x.overageCents ? h('button', { class: 'btn small primary', disabled: !finished, title: finished ? '' : 'Wait until the month has finished.', onclick: (e) => {
               if (!confirm('Invoice ' + usd(x.overageCents) + ' to ' + x.clientName + ' for ' + x.extra + ' extra conversations? The client is emailed.')) return;
-              run(e.target, async () => { const r = await post(`/api/admin/usage/${x.subscription}/${d.period}/invoice`, {}); toast('Invoice ' + r.invoice.id + ' issued.'); refresh(); }); } }, 'Invoice extra') : null)));
+              run(e.target, async () => { const r = await post(`/api/admin/usage/${x.subscription}/${d.period}/invoice`, {}); toast('Invoice ' + r.invoice.id + ' issued.'); refresh(); }); } }, 'Invoice extra') : null)), h('button', { class: 'btn small', onclick: makeKey(x) }, x.reporting ? 'New key' : 'Make key'));
       })))) : h('p', { class: 'muted' }, 'No active chatbot care plans yet.'));
 };
