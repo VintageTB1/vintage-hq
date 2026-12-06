@@ -10,6 +10,7 @@ It talks only to the Vintage API (`vintage-backend`) and signs in with the `va_h
 - Integrations: add, edit, save keys (sealed), test, switch on with the monthly cost confirmed; features (what a department can do with a tool)
 - Client Acquisition: prospects (add, CSV import, score, research brief with sources), drafts you approve, test-copy sending, reply logging, do-not-contact list, sending settings, report
 - Workflows: plain-words steps, dry run / test / live, run history, pause all
+- AI team (owner only): the nine coded employees (create, set up, test, switch on, run, pause), emergency stop, reports and drafts to approve (records the decision only, nothing is sent), tasks and delegation, private memory and shared knowledge, run history. Needs the backend branches `ai-workforce-w1` to `ai-workforce-w3` merged and deployed first.
 - Audit log
 - Owner tasks: payment proofs (open proof, verify only after bank confirmation, reject), custom orders (quote, start, deliver, cancel, messages), projects (create, status, milestones, revisions, updates, messages), client onboarding forms (read, approve, ask for changes, countersign, notes), handovers (create, checklist, next step, feedback)
 
