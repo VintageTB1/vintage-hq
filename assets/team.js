@@ -25,12 +25,36 @@ async function teamTab(body, W, rerender) {
     h('div', {}, h('h3', {}, 'Emergency stop'), h('span', { class: 'small-note' }, data.emergencyStop ? 'ON: no employee can start or continue work.' : 'Off. Employees can work when they are on duty.' + (data.killSwitch ? ' The AI kill switch is also on, which stops them too.' : ''))),
     h('button', { class: 'btn ' + (data.emergencyStop ? '' : 'danger'), onclick: (e) => run(e.target, async () => { await post(W + '/emergency-stop', { on: !data.emergencyStop }); rerender(); }) }, data.emergencyStop ? 'Switch off' : 'Stop everyone'));
   body.append(stop);
+  try { body.append(await scheduleCard(W, rerender)); } catch (e) { if (!(e instanceof ApiError) || e.status === 401) throw e; /* an older API without the schedule: show the rest */ }
   body.append(h('p', { class: 'small-note' }, 'These nine employees are coded routines. They read your own records and write reports or drafts for you. They never send, pay, publish, change or approve anything, and they do not use an AI service. If you give one a task it has no routine for, it hands it back to you.'));
   if (!data.employees.length) {
     body.append(h('div', { class: 'card stack' }, h('p', {}, 'The nine employees have not been created yet. Creating them switches nothing on.'), h('button', { class: 'btn primary', onclick: (e) => run(e.target, async () => { await post(W + '/seed'); rerender(); }) }, 'Create the nine employees')));
     return;
   }
   for (const e of data.employees) body.append(employeeCard(e, W, rerender));
+}
+
+const hh = (n) => String(n).padStart(2, '0') + ':00';
+/* The hourly schedule: when the on-duty employees run by themselves, the "check now" button, and the on/off and hours controls. */
+async function scheduleCard(W, rerender) {
+  const sc = await get(W + '/schedule');
+  const last = sc.lastResult;
+  const lastText = !last ? 'No scheduled pass has run yet.' : when(last.at) + ': ' + (last.ran ? last.results.filter((r) => r.status === 'succeeded').length + ' of ' + last.results.length + ' employees finished' + (last.results.some((r) => r.status === 'failed') ? ', ' + last.results.filter((r) => r.status === 'failed').length + ' failed (see Activity)' : '') + '.' : last.reason);
+  const hours = (val) => h('select', {}, Array.from({ length: 24 }, (_, n) => h('option', { value: n, selected: n === val }, hh(n))));
+  const from = hours(sc.startHour); const to = hours(sc.endHour);
+  const kids = [h('div', { class: 'row between' }, h('div', {}, h('h3', {}, 'Schedule'), h('span', { class: 'small-note' }, sc.enabled ? 'Every hour from ' + hh(sc.startHour) + ' to ' + hh(sc.endHour) + ', ' + sc.timezoneLabel + '.' : 'Switched off. Nobody runs on their own.')), pill(sc.enabled ? 'live' : 'off'))];
+  kids.push(h('p', { class: 'small-note' }, (sc.employees.length ? sc.employees.length + ' employee' + (sc.employees.length === 1 ? '' : 's') + ' on duty will run: ' + sc.employees.join(', ') + '.' : 'Nobody is on duty yet, so nothing will run.') + (sc.enabled && sc.nextRunAt ? ' Next run: ' + when(sc.nextRunAt) + '.' : '')));
+  kids.push(h('p', { class: 'small-note' }, 'Last pass: ' + lastText));
+  if (sc.emergencyStop || sc.killSwitch) kids.push(h('p', { class: 'small-note' }, 'Held back right now by the ' + (sc.emergencyStop ? 'emergency stop' : 'AI kill switch') + '.'));
+  kids.push(h('div', { class: 'row' },
+    h('button', { class: 'btn small primary', onclick: (ev) => run(ev.target, async () => {
+      const r = await post(W + '/run-all'); const ok = r.results.filter((x) => x.status === 'succeeded').length;
+      toast(r.results.length ? ok + ' of ' + r.results.length + ' employees finished. Reports are under Reports and drafts.' : 'Nobody is on duty, so nobody ran.', ok < r.results.length); rerender(); }) }, 'Check everyone now'),
+    h('button', { class: 'btn small ' + (sc.enabled ? 'danger' : ''), onclick: (ev) => run(ev.target, async () => { await patch(W + '/schedule', { enabled: !sc.enabled }); toast(sc.enabled ? 'Schedule switched off.' : 'Schedule switched on.'); rerender(); }) }, sc.enabled ? 'Switch schedule off' : 'Switch schedule on')));
+  kids.push(h('div', { class: 'row' }, h('label', { class: 'inline' }, 'From', from), h('label', { class: 'inline' }, 'To (last run)', to),
+    h('button', { class: 'btn small', onclick: (ev) => run(ev.target, async () => { await patch(W + '/schedule', { startHour: Number(from.value), endHour: Number(to.value) }); toast('Hours saved.'); rerender(); }) }, 'Save hours')));
+  kids.push(h('p', { class: 'small-note' }, '"Check everyone now" runs everyone on duty once, right away, at any hour, even if the schedule is off. Scheduled runs add one report per employee per day, so your queue does not fill up.'));
+  return h('div', { class: 'card stack' }, kids);
 }
 
 function employeeCard(e, W, rerender) {
