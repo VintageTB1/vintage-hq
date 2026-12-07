@@ -5,18 +5,60 @@
    departments and positions are archived, employee changes add history rows, and a candidate's details can be erased on request. */
 
 (window.HQ_PAGES = window.HQ_PAGES || {}).company = async function company(view) {
-  const tab = location.hash.split('/')[2] || 'structure';
+  const tab = location.hash.split('/')[2] || 'leadership';
   const body = h('div', { class: 'stack' });
   const again = () => company(view);
   view.replaceChildren(h('h1', {}, 'Company'),
-    tabBar([['structure', 'Departments and positions'], ['people', 'Employees'], ['recruitment', 'Recruitment'], ['access', 'Staff permissions'], ['orgs', 'Client organisations']], tab, '#/company/'), body);
-  await ({ structure: coStructure, people: coPeople, recruitment: coRecruitment, access: coAccess, orgs: coOrgs }[tab] || coStructure)(body, again);
+    tabBar([['leadership', 'Leadership'], ['structure', 'Departments and positions'], ['people', 'Employees'], ['recruitment', 'Recruitment'], ['access', 'Staff permissions'], ['orgs', 'Client organisations']], tab, '#/company/'), body);
+  await ({ leadership: coLeadership, structure: coStructure, people: coPeople, recruitment: coRecruitment, access: coAccess, orgs: coOrgs }[tab] || coStructure)(body, again);
 };
 
 const EMP_TYPES = [['permanent', 'Permanent'], ['part_time', 'Part time'], ['contractor', 'Contractor'], ['consultant', 'Consultant'], ['intern', 'Intern']];
 const deptOpts = (depts, cur, blank) => [blank ? h('option', { value: '' }, blank) : null, ...depts.filter((d) => !d.archived).map((d) => h('option', { value: d.id, selected: String(d.id) === String(cur) }, d.name))];
 const posOpts = (pos, cur, blank) => [blank ? h('option', { value: '' }, blank) : null, ...pos.filter((p) => !p.archived).map((p) => h('option', { value: p.id, selected: String(p.id) === String(cur) }, p.title))];
 const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
+
+
+/* ---------- leadership ---------- */
+/* The leadership team is ordinary data: a "Leadership" department, a position for each title, and an employee record for each person who holds it.
+   This page lists who holds a director-level title and can set the team up in one go, skipping anything that already exists.
+   A title here does not decide who may sign contracts: signatories are named on the agreement itself. */
+const LEADERS = [
+  { name: 'Tanatswa Chifamba', title: 'Managing Director and CEO', level: 'Executive' },
+  { name: 'Anenyasha Bonde', title: 'Marketing Director', level: 'Director' },
+  { name: 'Akudzwe Hozheri', title: 'Creative Director', level: 'Director' },
+];
+const OPEN_ROLES = ['Technical Director', 'Sales or Business Development Director', 'Finance Director'];
+async function coLeadership(body, again) {
+  const [{ departments }, { positions }, { employees }] = await Promise.all([get('/api/admin/org/departments'), get('/api/admin/org/positions'), get('/api/admin/hr/employees')]);
+  const pos = (id) => positions.find((p) => p.id === id);
+  const isLead = (e) => { const t = (pos(e.positionId) || {}).title || ''; return /director|ceo|managing|chief/i.test(t); };
+  const leaders = employees.filter(isLead);
+  body.append(small('Who leads the company. A title here is a record of the role, and it does not decide who signs contracts: signatories are named on each agreement. Roles still to be filled: ' + OPEN_ROLES.join(', ') + '.'));
+  body.append(h('div', { class: 'card stack' }, h('h3', {}, 'Leadership team'), leaders.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Title', 'Started', 'Status'].map((t) => h('th', {}, t)))),
+    h('tbody', {}, leaders.map((e) => h('tr', {}, h('td', {}, e.fullName), h('td', {}, (pos(e.positionId) || {}).title || ''), h('td', {}, day(e.startedOn)), h('td', {}, e.status === 'ended' ? tag('ended', [], ['ended']) : tag('active', ['active']))))))) : h('p', { class: 'muted' }, 'No one with a director-level title yet.')));
+  const missing = LEADERS.filter((l) => !employees.some((e) => e.fullName.toLowerCase() === l.name.toLowerCase() && isLead(e)));
+  if (!missing.length) { body.append(small('The three leadership titles are all recorded.')); return; }
+  const start = h('input', { type: 'date', required: true, value: todayStr() });
+  body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
+    if (!window.confirm('Add ' + missing.map((l) => l.name + ' as ' + l.title).join(', ') + '?')) return;
+    let dept = departments.find((d) => !d.archived && d.name.toLowerCase() === 'leadership');
+    if (!dept) dept = await post('/api/admin/org/departments', { name: 'Leadership', parentId: null });
+    const deptId = dept.id != null ? dept.id : (dept.department || {}).id;
+    const posId = {};
+    for (const l of missing) {
+      let p = positions.find((x) => !x.archived && x.title.toLowerCase() === l.title.toLowerCase());
+      if (!p) p = await post('/api/admin/org/positions', { title: l.title, level: l.level, departmentId: deptId });
+      posId[l.title] = p.id != null ? p.id : (p.position || {}).id;
+    }
+    const ceo = employees.find((e) => e.fullName.toLowerCase() === LEADERS[0].name.toLowerCase() && e.status === 'active');
+    let ceoId = ceo ? ceo.id : null;
+    for (const l of missing.filter((x) => x.title === LEADERS[0].title)) { const r = await post('/api/admin/hr/employees', { fullName: l.name, employmentType: 'permanent', startedOn: start.value, positionId: posId[l.title], departmentId: deptId, managerEmployeeId: null }); ceoId = r.id != null ? r.id : (r.employee || {}).id; }
+    for (const l of missing.filter((x) => x.title !== LEADERS[0].title)) await post('/api/admin/hr/employees', { fullName: l.name, employmentType: 'permanent', startedOn: start.value, positionId: posId[l.title], departmentId: deptId, managerEmployeeId: ceoId });
+    toast('Leadership team recorded.'); again(); }); } },
+    h('h3', {}, 'Record the leadership team'), small('Adds, only where missing: ' + missing.map((l) => l.name + ' (' + l.title + ')').join(', ') + '. The Leadership department and the positions are created if they do not exist. The two directors report to the Managing Director.'),
+    field('Start date for the new records', start), h('button', { class: 'btn primary', type: 'submit' }, 'Record leadership team')));
+}
 
 /* ---------- departments and positions ---------- */
 async function coStructure(body, again) {

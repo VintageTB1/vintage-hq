@@ -229,8 +229,51 @@ async function clientForms(view, clientId) {
   const t = (f) => (f.no ? f.no + ' ' : '') + (f.title || label(f.key));
   view.replaceChildren(h('div', { class: 'stack' }, back('#/onboarding', 'All clients'), h('div', { class: 'card stack' }, h('h2', {}, d.client.name), small(d.client.email), small('Services: ' + ((d.services.services || []).map((s) => d.serviceLabels[s] || s).join(', ') || 'none') + ' - onboarding ' + label(d.onboarding.status) + ' ' + d.onboarding.percent + '%'),
     d.outstandingDocs && d.outstandingDocs.length ? small('Still outstanding: ' + d.outstandingDocs.map((x) => (x.label || x.title || x)).join(', ')) : null),
-    h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Form', 'Status', ''].map((x) => h('th', {}, x)))), h('tbody', {}, d.forms.map((f) => h('tr', {}, h('td', {}, t(f)), h('td', {}, f.unlocked === false ? 'locked' : tag(f.status, ['approved', 'countersigned', 'completed'], ['changes_requested', 'rejected'])), h('td', {}, f.status && f.status !== 'new' ? h('a', { href: '#/onboarding/' + clientId + '/' + f.key }, 'Open') : null)))))),
+    servicesCard(clientId, d),
+    h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Form', 'Status', ''].map((x) => h('th', {}, x)))), h('tbody', {}, d.forms.map((f) => h('tr', {}, h('td', {}, t(f)), h('td', {}, f.unlocked === false ? 'locked' : tag(f.status, ['approved', 'countersigned', 'completed'], ['changes_requested', 'rejected'])), h('td', {}, (f.status && f.status !== 'new') ? h('a', { href: '#/onboarding/' + clientId + '/' + f.key }, 'Open') : (f.kind === 'agreement' && f.unlocked !== false) ? h('a', { href: '#/onboarding/' + clientId + '/' + f.key }, 'Prepare') : null)))))),
     h('div', { class: 'card tablewrap' }, h('h3', {}, 'History'), h('table', {}, h('tbody', {}, (d.audit || []).slice(0, 30).map((e) => h('tr', {}, h('td', {}, when(e.at)), h('td', {}, e.actor), h('td', {}, e.action || ''), h('td', { class: 'small-note' }, e.detail || ''))))))));
+}
+
+
+/* Per-client services: the services decide which forms unlock. Services that come from orders or from the client's own onboarding answers
+   are shown but cannot be switched off here; the ones you tick here are added by you. */
+function servicesCard(clientId, d) {
+  const sv = d.services || {}; const labels = d.serviceLabels || {};
+  const manual = new Set(sv.manual || []); const auto = new Set([...(sv.auto || []), ...(sv.fromForm || [])]);
+  const boxes = Object.keys(labels).map((k) => {
+    const locked = auto.has(k) && !manual.has(k);
+    const box = h('input', { type: 'checkbox', value: k, checked: manual.has(k) || auto.has(k), disabled: locked });
+    return h('label', { class: 'check' }, box, labels[k] + (auto.has(k) ? (sv.auto || []).includes(k) ? ' (from an order)' : ' (from their onboarding answers)' : ''));
+  });
+  return h('div', { class: 'card stack' }, h('h3', {}, 'Services for this client'),
+    small('Ticking a service here unlocks its forms in the client portal. Services that come from an order or from the client\'s own answers are shown ticked and cannot be removed here.'),
+    h('div', { class: 'stack' }, boxes),
+    h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => {
+      const picked = boxes.map((l) => l.querySelector('input')).filter((i) => i.checked && !i.disabled).map((i) => i.value);
+      await post('/api/admin/forms/' + clientId + '/services', { services: picked }); toast('Services saved.'); refresh(); }) }, 'Save services')));
+}
+
+
+/* Agreement details: the owner fills in what is specific to this client, then the client reads and signs.
+   The server checks every field, picks the agreement reference if left empty, and emails the client when it is saved. */
+function prepareCard(clientId, key, f) {
+  const fields = f.preparedFields || []; const have = f.prepared || {}; const sug = f.suggestPrepared || {};
+  if (!fields.length) return null;
+  const inputs = fields.map((fd) => {
+    const val = have[fd.id] != null && have[fd.id] !== '' ? have[fd.id] : (sug[fd.id] != null ? sug[fd.id] : '');
+    const el = fd.type === 'textarea' ? h('textarea', { maxlength: fd.max || 4000, placeholder: fd.placeholder || '' }) : h('input', { type: fd.type === 'date' ? 'date' : 'text', maxlength: fd.max || 300, placeholder: fd.placeholder || '' });
+    el.value = val;
+    return { fd, el };
+  });
+  const prepared = f.status === 'prepared';
+  return h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
+    const out = {}; for (const { fd, el } of inputs) out[fd.id] = el.value.trim();
+    if (!confirm((prepared ? 'Save these changes and email the client again?' : 'Save these details and email the client to review and sign?'))) return;
+    await post(`/api/admin/forms/${clientId}/${key}/prepare`, { prepared: out }); toast('Saved. The client was emailed.'); refresh(); }); } },
+    h('h3', {}, prepared ? 'Agreement details (the client has not signed yet)' : 'Prepare this agreement'),
+    small('Fill in what is specific to this client. Leave the reference empty and one is chosen for you. Once the client signs, these details are locked.'),
+    ...inputs.map(({ fd, el }) => field(fd.label + (fd.required && fd.id !== 'agreementNumber' ? ' *' : ''), el)),
+    h('button', { class: 'btn primary', type: 'submit' }, prepared ? 'Save changes' : 'Save and email the client'));
 }
 
 async function formPage(view, clientId, key) {
@@ -241,18 +284,18 @@ async function formPage(view, clientId, key) {
     f.signed ? small('Signed by ' + f.signed.name + ' on ' + when(f.signed.at)) : null, f.counter ? small('Countersigned by ' + f.counter.name + ' (' + f.counter.role + ') on ' + when(f.counter.at)) : null, f.adminNote ? small('Your last note to the client: ' + f.adminNote) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: () => viewFile(`/api/admin/forms/${clientId}/${key}/document`, title, true) }, 'Read the full form'),
       f.files.map((x) => h('button', { class: 'btn small', onclick: () => viewFile('/api/admin/form-files/' + x.id, x.name) }, 'Open ' + x.name)))));
+  if (f.def && f.def.kind === 'agreement' && (f.status === 'new' || f.status === 'prepared')) { const pc = prepareCard(clientId, key, f); if (pc) kids.push(pc); }
   // review
   const note = h('textarea', { placeholder: 'Explanation for the client (required unless approving)' });
   const act = (action) => (e) => { if (action !== 'approve' && !note.value.trim()) { toast('Write what the client should change.', true); return; } run(e.target, async () => { await patch(`/api/admin/forms/${clientId}/${key}`, { action, note: note.value.trim() }); toast('Done. The client was told.'); refresh(); }); };
-  if (f.status !== 'new') kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Review'), note, h('div', { class: 'row' },
+  if (f.status !== 'new' && !(f.def && f.def.kind === 'agreement' && f.status === 'prepared')) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Review'), note, h('div', { class: 'row' },
     h('button', { class: 'btn small primary', onclick: act('approve') }, 'Approve'), h('button', { class: 'btn small', onclick: act('changes') }, 'Ask for changes'), h('button', { class: 'btn small danger', onclick: act('reject') }, 'Reject'), h('button', { class: 'btn small', onclick: act('reopen') }, 'Let them edit again'))));
   // countersign (agreements)
-  if (f.status === 'signed') { const nm = h('input', { placeholder: 'Your full name' }); const rl = h('input', { placeholder: 'Your role', value: 'Operations Manager' });
+  if (f.status === 'signed') { const nm = h('input', { placeholder: 'Your full name' }); const rl = h('input', { placeholder: 'Your role', value: 'Managing Director and CEO' });
     kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Countersign'), small('The client has signed. Adding your name makes it signed by both sides.'), h('div', { class: 'two' }, nm, rl), h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => { if (!nm.value.trim() || !rl.value.trim()) { toast('Add your name and role.', true); return; } if (!confirm('Countersign this agreement?')) return; run(e.target, async () => { await post(`/api/admin/forms/${clientId}/${key}/countersign`, { name: nm.value.trim(), role: rl.value.trim() }); refresh(); }); } }, 'Countersign')))); }
   // notes
   const nb = h('input', { placeholder: 'Private note (the client does not see this)' });
   kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Private notes'), (f.notes || []).map((n) => h('div', { class: 'msg' }, h('span', { class: 'small-note' }, when(n.at)), h('div', {}, n.body))), h('div', { class: 'row' }, nb, h('button', { class: 'btn small', onclick: (e) => { if (!nb.value.trim()) return; run(e.target, async () => { await post(`/api/admin/forms/${clientId}/${key}/notes`, { body: nb.value.trim() }); refresh(); }); } }, 'Add note'))));
-  if (f.def && f.def.kind === 'agreement' && f.status !== 'signed' && f.status !== 'countersigned') kids.push(h('p', { class: 'small-note' }, 'Preparing the per-client details of an agreement is not in HQ yet. Use the old admin screen for that for now.'));
   kids.push(h('div', { class: 'card tablewrap' }, h('h3', {}, 'History'), h('table', {}, h('tbody', {}, (f.events || []).slice().reverse().slice(0, 30).map((e) => h('tr', {}, h('td', {}, when(e.at)), h('td', {}, e.actor), h('td', {}, e.action), h('td', { class: 'small-note' }, e.detail || '')))))));
   view.replaceChildren(h('div', { class: 'stack' }, kids));
 }
@@ -276,6 +319,27 @@ OPS.handovers = async function handovers(view) {
       h('tbody', {}, rows.map((x) => h('tr', {}, h('td', {}, h('a', { href: '#/handovers/' + x.id }, x.id + ' ' + x.title)), h('td', {}, x.clientName), h('td', {}, tag(x.status, ['handover_completed', 'closed'], []), x.overdue ? ' overdue' : ''), h('td', {}, x.deliverables), h('td', {}, x.openFeedback), h('td', {}, day(x.dueDate))))))) : h('p', { class: 'muted' }, 'No handovers yet.'), create);
 };
 
+
+/* Handover deliverables: a link, a written note, or a file (PNG, JPG, WebP or PDF up to 5 MB). Locked once the client has accepted the handover. */
+function deliverableForm(id, locked) {
+  if (locked) return small('This handover was accepted, so deliverables are locked. Reopen it to change them.');
+  const kind = h('select', {}, opts([['link', 'Download link'], ['text', 'Written details'], ['file', 'File (PNG, JPG, WebP or PDF)']], 'link'));
+  const title = h('input', { maxlength: 150, placeholder: 'Title, e.g. Final website files' }); const cat = h('input', { maxlength: 80, placeholder: 'Group (optional), e.g. Design' });
+  const url = h('input', { type: 'url', maxlength: 800, placeholder: 'https://...' }); const body = h('textarea', { maxlength: 20000, placeholder: 'Details the client should read' }); const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,application/pdf' });
+  const rows = { link: field('Link', url), text: field('Details', body), file: field('File', file) };
+  const sync = () => { for (const k of Object.keys(rows)) rows[k].hidden = k !== kind.value; }; kind.addEventListener('change', sync);
+  const form = h('form', { class: 'form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
+    if (!title.value.trim()) { toast('Give it a title.', true); return; }
+    if (kind.value === 'file') {
+      if (!file.files[0]) { toast('Choose a file.', true); return; }
+      const q = new URLSearchParams({ kind: 'file', title: title.value.trim(), category: cat.value.trim(), name: file.files[0].name });
+      await uploadRaw(`/api/admin/handovers/${id}/deliverables?${q}`, file.files[0]);
+    } else await post(`/api/admin/handovers/${id}/deliverables`, { kind: kind.value, title: title.value.trim(), category: cat.value.trim(), url: url.value.trim(), body: body.value.trim() });
+    toast('Deliverable added.'); refresh(); }); } },
+    h('h4', {}, 'Add a deliverable'), field('Type', kind), field('Title', title), field('Group', cat), rows.link, rows.text, rows.file, h('button', { class: 'btn small primary', type: 'submit' }, 'Add deliverable'));
+  sync(); return form;
+}
+
 async function handoverPage(view, id) {
   const d = await get('/api/admin/handovers/' + id);
   const hv = d.handover; const kids = [back('#/handovers', 'All handovers')];
@@ -297,7 +361,10 @@ async function handoverPage(view, id) {
   })))));
 
   // deliverables, feedback
-  kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Deliverables'), d.deliverables.length ? d.deliverables.map((x) => h('div', { class: 'row between' }, h('span', {}, x.title + ' ', h('span', { class: 'small-note' }, label(x.kind) + (x.category ? ' - ' + x.category : '') + (x.url ? ' - ' + x.url : ''))), x.filename ? h('button', { class: 'btn small', onclick: () => viewFile(`/api/admin/handovers/${id}/files/${x.id}`, x.filename) }, 'Open') : null)) : small('None yet. Adding deliverables is not in HQ yet: use the old admin screen for that for now.')));
+  const dLocked = ['handover_completed', 'closed'].includes(hv.status);
+  kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Deliverables'), d.deliverables.length ? d.deliverables.map((x) => h('div', { class: 'row between' }, h('span', {}, x.title + ' ', h('span', { class: 'small-note' }, label(x.kind) + (x.category ? ' - ' + x.category : '') + (x.url ? ' - ' + x.url : ''))),
+    h('span', { class: 'row' }, x.filename ? h('button', { class: 'btn small', onclick: () => viewFile(`/api/admin/handovers/${id}/files/${x.id}`, x.filename) }, 'Open') : null,
+      dLocked ? null : h('button', { class: 'btn small danger', onclick: (e) => { if (!confirm('Remove "' + x.title + '"?')) return; run(e.target, async () => { await api('DELETE', `/api/admin/handovers/${id}/deliverables/${x.id}`); refresh(); }); } }, 'Remove')))) : small('None yet.'), deliverableForm(id, dLocked)));
   const reply = h('textarea', { placeholder: 'Reply to the client (shown to them)' });
   kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Client feedback'), d.feedback.length ? d.feedback.map((fb) => { const res = h('input', { placeholder: 'Explanation', value: fb.resolution || '' });
     return h('div', { class: 'stack msg' }, h('div', {}, h('b', {}, fb.author + ' - ' + label(fb.kind) + ' '), tag(fb.status, ['resolved'], ['declined']), h('div', {}, fb.body), h('div', { class: 'small-note' }, when(fb.created_at))),
