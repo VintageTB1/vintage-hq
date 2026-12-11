@@ -89,6 +89,7 @@ $('#loginForm').addEventListener('submit', async (ev) => {
     else err.textContent = e.message;
   } finally { btn.disabled = false; }
 });
+$('#menuBtn').addEventListener('click', (e) => { const open = $('#nav').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); });
 $('#logout').addEventListener('click', () => run($('#logout'), async () => { await post('/api/auth/logout'); showLogin(); }));
 
 /* ---------- router ---------- */
@@ -97,6 +98,7 @@ function route() {
   let r = (location.hash.replace('#/', '') || 'overview').split('/')[0];
   if (me && me.mfaSetupRequired) r = 'security';
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.r === r));
+  $('#nav').classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false');
   const view = $('#view'); view.replaceChildren(h('p', { class: 'muted' }, 'Loading...'));
   const page = { overview, ai, integrations, security, ...(window.HQ_PAGES || {}) }[r] || overview;
   page(view).catch((e) => { view.replaceChildren(h('div', { class: 'banner bad' }, e.status === 403 ? 'This part is for the owner account only.' : e.message)); });
