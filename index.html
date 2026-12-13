@@ -36,7 +36,9 @@
     <p class="muted">Team sign-in</p>
     <label>Email<input name="email" type="email" autocomplete="username" required></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-    <label id="codeRow" hidden>Authenticator or recovery code<input name="code" inputmode="numeric" autocomplete="one-time-code"></label>
+    <label id="codeRow" hidden>Sign-in code<input name="code" inputmode="numeric" autocomplete="one-time-code"></label>
+    <button id="emailCodeBtn" class="btn" type="button" hidden>Email me a code</button>
+    <p id="loginNote" class="muted" role="status"></p>
     <p id="loginError" class="error" role="alert"></p>
     <button class="btn primary" type="submit">Sign in</button>
   </form>

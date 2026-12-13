@@ -80,14 +80,28 @@ $('#loginForm').addEventListener('submit', async (ev) => {
   const btn = f.querySelector('button'); btn.disabled = true;
   try {
     const out = await post('/api/auth/login', { email: f.email.value, password: f.password.value, audience: 'hq', code: f.code.value || undefined });
-    f.password.value = ''; f.code.value = '';
+    f.password.value = ''; f.code.value = ''; $('#loginNote').textContent = '';
     me = out.user; me.mfaSetupRequired = !!out.mfaSetupRequired;
     if (me.mfaSetupRequired) location.hash = '#/security';
     showApp();
   } catch (e) {
-    if (e.code === 'mfa_required') { $('#codeRow').hidden = false; $('#codeRow input').focus(); err.textContent = e.message; }
+    if (e.code === 'mfa_required') {
+      $('#codeRow').hidden = false; $('#codeRow input').focus(); err.textContent = e.message;
+      $('#emailCodeBtn').hidden = !/by email/i.test(e.message || '');   // only when the server has emailed codes switched on
+    }
     else err.textContent = e.message;
   } finally { btn.disabled = false; }
+});
+$('#emailCodeBtn').addEventListener('click', async (ev) => {
+  const f = $('#loginForm'); const err = $('#loginError'); const note = $('#loginNote'); err.textContent = ''; note.textContent = '';
+  if (!f.email.value || !f.password.value) { err.textContent = 'Enter your email and password first.'; return; }
+  const btn = ev.currentTarget; btn.disabled = true;
+  try {
+    const out = await post('/api/auth/email-code', { email: f.email.value, password: f.password.value });
+    note.textContent = out.message || 'A code is on its way to your email.';
+    $('#codeRow input').focus();
+  } catch (e) { err.textContent = e.message; }
+  finally { setTimeout(() => { btn.disabled = false; }, 30000); }   // one request every 30 seconds
 });
 $('#menuBtn').addEventListener('click', (e) => { const open = $('#nav').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); });
 $('#logout').addEventListener('click', () => run($('#logout'), async () => { await post('/api/auth/logout'); showLogin(); }));
