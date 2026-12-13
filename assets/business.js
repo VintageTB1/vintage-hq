@@ -148,9 +148,11 @@ BIZ.people = async function people(view) {
     const locked = m.role === 'owner' || m.id === mine.id;
     const role = h('select', { disabled: locked }, opts(m.role === 'owner' ? ['owner'] : ['admin', 'staff'], m.role));
     role.addEventListener('change', () => run(role, async () => { if (!window.confirm('Change ' + m.name + ' to ' + role.value + '? They will have to sign in again.')) { role.value = m.role; return; } await patch('/api/admin/team/' + m.id, { role: role.value }); toast('Role changed.'); again(); }));
-    return h('tr', {}, h('td', {}, m.name + (m.id === mine.id ? ' (you)' : '')), h('td', {}, m.email), h('td', {}, role), h('td', {}, m.active ? tag('active', ['active']) : tag('switched off', [], ['switched off'])),
-      h('td', {}, locked ? '' : h('button', { class: 'btn small' + (m.active ? ' danger' : ' primary'), onclick: (e) => run(e.target, async () => {
-        if (m.active && !window.confirm('Switch off ' + m.name + '? They will be signed out and cannot sign in.')) return; await patch('/api/admin/team/' + m.id, { active: !m.active }); again(); }) }, m.active ? 'Switch off' : 'Switch on')));
+    return h('tr', {}, h('td', {}, m.name + (m.id === mine.id ? ' (you)' : '')), h('td', {}, m.email), h('td', {}, role), h('td', {}, m.active ? tag('active', ['active']) : tag('switched off', [], ['switched off']), m.invitePending ? h('div', { class: 'small-note' }, 'Invitation not accepted yet') : null),
+      h('td', {}, locked ? '' : [m.invitePending && m.active ? h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => {
+        if (!window.confirm('Send a new invitation to ' + m.email + '? The earlier link will stop working.')) return;
+        const out = await post('/api/admin/team/' + m.id + '/resend-invite'); toast(out.message || 'Invitation sent.'); }) }, 'Resend invitation') : null, ' ', h('button', { class: 'btn small' + (m.active ? ' danger' : ' primary'), onclick: (e) => run(e.target, async () => {
+        if (m.active && !window.confirm('Switch off ' + m.name + '? They will be signed out and cannot sign in.')) return; await patch('/api/admin/team/' + m.id, { active: !m.active }); again(); }) }, m.active ? 'Switch off' : 'Switch on')]));
   });
   const name = h('input', { required: true, maxlength: 100 }); const email = h('input', { required: true, type: 'email' }); const role = h('select', {}, opts(['staff', 'admin'], 'staff'));
   view.replaceChildren(h('h1', {}, 'Team access'),
