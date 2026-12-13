@@ -44,6 +44,17 @@
   </form>
 </div>
 
+<div id="setpw" class="login" hidden>
+  <form id="setpwForm" class="card login-card" autocomplete="off">
+    <div class="brand">VINTAGE <span>HQ</span></div>
+    <p class="muted">Choose your password</p>
+    <label>New password (at least 10 characters)<input name="pw1" type="password" autocomplete="new-password" minlength="10" required></label>
+    <label>Type it again<input name="pw2" type="password" autocomplete="new-password" minlength="10" required></label>
+    <p id="setpwError" class="error" role="alert"></p>
+    <button class="btn primary" type="submit">Save password</button>
+  </form>
+</div>
+
 <div id="app" class="shell" hidden>
   <aside class="side">
     <div class="brand">VINTAGE <span>HQ</span></div>

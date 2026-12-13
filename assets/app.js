@@ -499,7 +499,26 @@ function renderMfaOn(box) {
     } }, 'Turn off two-factor')));
 }
 
+/* ---------- first password (invitation or reset link: hq.../#reset=TOKEN) ---------- */
+const resetToken = () => (/^#reset=([\w-]{20,200})$/.exec(location.hash) || [])[1] || '';
+function showSetPassword() { me = null; $('#app').hidden = true; $('#login').hidden = true; $('#setpw').hidden = false; }
+$('#setpwForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target; const err = $('#setpwError'); err.textContent = '';
+  if (f.pw1.value !== f.pw2.value) { err.textContent = 'The two passwords are not the same.'; return; }
+  const btn = f.querySelector('button'); btn.disabled = true;
+  try {
+    await post('/api/auth/reset', { token: resetToken(), password: f.pw1.value });
+    f.pw1.value = ''; f.pw2.value = '';
+    history.replaceState(null, '', location.pathname);   // the one-time link is used up, do not leave it in the address bar
+    $('#setpw').hidden = true; showLogin();
+    $('#loginNote').textContent = 'Password saved. Sign in with your email and password.';
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+
 /* ---------- start ---------- */
 (async () => {
+  if (resetToken()) { showSetPassword(); return; }
   try { const out = await get('/api/auth/me'); me = out.user; showApp(); } catch { showLogin(); }
 })();
