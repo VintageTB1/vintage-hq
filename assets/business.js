@@ -152,7 +152,10 @@ BIZ.people = async function people(view) {
       h('td', {}, locked ? '' : [m.invitePending && m.active ? h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => {
         if (!window.confirm('Send a new invitation to ' + m.email + '? The earlier link will stop working.')) return;
         const out = await post('/api/admin/team/' + m.id + '/resend-invite'); toast(out.message || 'Invitation sent.'); }) }, 'Resend invitation') : null, ' ', h('button', { class: 'btn small' + (m.active ? ' danger' : ' primary'), onclick: (e) => run(e.target, async () => {
-        if (m.active && !window.confirm('Switch off ' + m.name + '? They will be signed out and cannot sign in.')) return; await patch('/api/admin/team/' + m.id, { active: !m.active }); again(); }) }, m.active ? 'Switch off' : 'Switch on')]));
+        if (m.active && !window.confirm('Switch off ' + m.name + '? They will be signed out and cannot sign in.')) return; await patch('/api/admin/team/' + m.id, { active: !m.active }); again(); }) }, m.active ? 'Switch off' : 'Switch on'), ' ',
+        mine.role === 'owner' ? h('button', { class: 'btn small danger', onclick: (e) => run(e.target, async () => {
+          if (!window.confirm('Erase the account of ' + m.name + ' (' + m.email + ') for good? This cannot be undone. You can invite the same email again afterwards.')) return;
+          await api('DELETE', '/api/admin/team/' + m.id); toast('Account erased.'); again(); }) }, 'Erase') : null]));
   });
   const name = h('input', { required: true, maxlength: 100 }); const email = h('input', { required: true, type: 'email' }); const role = h('select', {}, opts(['staff', 'admin'], 'staff'));
   view.replaceChildren(h('h1', {}, 'Team access'),
