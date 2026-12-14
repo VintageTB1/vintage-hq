@@ -7,11 +7,11 @@
   const parts = location.hash.split('/');           // #/acquisition/<tab>/<id>
   if (parts[2] === 'prospect' && parts[3]) return prospectPage(view, Number(parts[3]));
   const tab = parts[2] || 'pipeline';
-  const tabs = [['pipeline', 'Prospects'], ['drafts', 'Drafts to approve'], ['followups', 'Follow-ups due'], ['profiles', 'Who we want'], ['suppressions', 'Do not contact'], ['settings', 'Sending settings'], ['report', 'Report']];
+  const tabs = [['pipeline', 'Prospects'], ['drafts', 'Drafts to approve'], ['followups', 'Follow-ups due'], ['profiles', 'Who we want'], ['suppressions', 'Do not contact'], ['rules', 'Country rules'], ['gatelog', 'Gate log'], ['settings', 'Sending settings'], ['report', 'Report']];
   const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: k === tab ? 'on' : '', onclick: () => { location.hash = '#/acquisition/' + k; } }, l)));
   const body = h('div', {});
   view.replaceChildren(h('h1', {}, 'Client Acquisition'), bar, body);
-  await ({ pipeline: acqPipeline, drafts: acqDrafts, followups: acqFollowups, profiles: acqProfiles, suppressions: acqSuppressions, settings: acqSettings, report: acqReport }[tab] || acqPipeline)(body);
+  await ({ pipeline: acqPipeline, drafts: acqDrafts, followups: acqFollowups, profiles: acqProfiles, suppressions: acqSuppressions, rules: acqRules, gatelog: acqGateLog, settings: acqSettings, report: acqReport }[tab] || acqPipeline)(body);
 };
 
 const STATUS_LIST = ['new', 'researched', 'queued', 'contacted', 'replied', 'interested', 'booked', 'won', 'lost', 'suppressed'];
@@ -103,6 +103,7 @@ async function prospectPage(view, id) {
 
   if (p.status === 'suppressed') { kids.push(h('div', { class: 'banner bad' }, 'This person is on the do-not-contact list. Nothing can be sent or changed.')); }
   else {
+    kids.push(compliancePanel(p, id));
     // score
     const profSel = h('select', {}, profiles.filter((x) => !x.archived).map((x) => h('option', { value: x.id }, x.name)));
     if (profiles.some((x) => !x.archived)) kids.push(h('div', { class: 'card row' }, h('label', { class: 'inline' }, 'Score against ', profSel),
@@ -241,11 +242,13 @@ async function acqSettings(box) {
 
   const legal = h('input', { value: s.identity ? s.identity.legalName : '', placeholder: 'Registered business name', maxlength: '120' });
   const addr = h('textarea', { placeholder: 'Full postal address' }); addr.value = s.identity ? s.identity.address : '';
+  const priv = h('input', { value: s.privacyUrl || '', placeholder: 'https://vintageadvertising.online/privacy', maxlength: '200' });
   const cap = h('input', { type: 'number', min: '1', max: '100', value: s.dailyCap }); const from = h('input', { type: 'number', min: '0', max: '23', value: s.sendFromHour }); const to = h('input', { type: 'number', min: '1', max: '24', value: s.sendToHour });
   const gap = h('input', { type: 'number', min: '1', max: '30', value: s.followupDays }); const steps = h('input', { type: 'number', min: '1', max: '5', value: s.maxSteps });
   const excl = h('input', { value: s.excludedCountries.join(', ') });
   kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Sender identity'), h('p', { class: 'small-note' }, 'Added to the bottom of every email. Real sending cannot be switched on without it. Use your real registered details; have a lawyer confirm what each target country requires.'),
     h('label', {}, 'Legal name', legal), h('label', {}, 'Postal address', addr),
+    h('label', {}, 'Privacy notice web address (https, goes in every email; required by the compliance gate)', priv),
     h('h3', { style: 'margin-top:6px' }, 'Limits (apply to live sending)'),
     h('div', { class: 'two' }, h('label', {}, 'Emails per day (max)', cap), h('label', {}, 'Days between emails to one person', gap)),
     h('div', { class: 'two' }, h('label', {}, 'Send from hour (UTC)', from), h('label', {}, 'Send until hour (UTC)', to)),
@@ -253,6 +256,7 @@ async function acqSettings(box) {
     h('label', {}, 'Countries never contacted (comma separated)', excl),
     h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: (e) => {
       const body = { dailyCap: Number(cap.value), sendFromHour: Number(from.value), sendToHour: Number(to.value), followupDays: Number(gap.value), maxSteps: Number(steps.value), excludedCountries: excl.value.split(',').map((x) => x.trim()).filter(Boolean) };
+      if (priv.value.trim()) body.privacyUrl = priv.value.trim();
       if (legal.value.trim() || addr.value.trim()) body.identity = { legalName: legal.value.trim(), address: addr.value.trim() };
       run(e.target, async () => { await post('/api/admin/acquisition/settings', body); toast('Saved.'); refresh(); });
     } }, 'Save settings'))));
@@ -274,4 +278,78 @@ async function acqReport(box) {
   box.replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid' }, stat('Emails sent (real)', r.emailsSent), stat('Replies', r.replied), stat('Reply rate', r.replyRate == null ? '-' : r.replyRate + '%'), stat('Won', r.won),
     stat('AI cost this month', money(r.aiCostThisMonthCents)), stat('AI cost per win', r.costPerWonCents == null ? '-' : money(r.costPerWonCents)), stat('Do not contact', r.suppressed)),
     h('div', { class: 'card tablewrap' }, h('h3', {}, 'Prospects by status'), h('table', {}, h('tbody', {}, STATUS_LIST.map((s) => h('tr', {}, h('td', {}, statusPill(s)), h('td', {}, r.prospects[s] || 0))))))));
+}
+
+
+/* ---------- compliance gate ---------- */
+/* The API runs 14 checks before any live email and blocks on any failure. These screens only record the facts the checks need and show the result.
+   The country rules are research from official pages (not a lawyer's opinion). Only the owner can use these controls. */
+const ENTITY_LABEL = { limited_company: 'Limited company', llp: 'LLP', other_corporate: 'Other company or organisation', partnership: 'Partnership', sole_trader: 'Sole trader', individual: 'Individual', unknown: 'Not known yet' };
+const KIND_LABEL = { role: 'Role mailbox (info@, sales@)', named: 'Named person' };
+const ORIGIN_LABEL = { published_by_company: 'Published by the company (website, directory)', provided_by_person: 'Given to us by the person', guessed: 'Guessed', generated: 'Generated or pattern-built', purchased_list: 'From a bought list', scraped_list: 'From a scraped list', unknown: 'Not known yet' };
+const SEND_LABEL = { opt_out_regime: 'Opt-out rules (US, Singapore, Hong Kong)', corporate_subscriber: 'Corporate subscriber (UK)', inferred_consent_published: 'Inferred consent, address published (Australia)', implied_consent_published: 'Implied consent, address published (Canada)',
+  professional_relevance_opt_out: 'Related to their profession, opt-out (France)', non_natural_person_opt_out: 'Company address, opt-out (Ireland)', legal_person_not_covered: 'Company not covered by the consent rule (Sweden)', generic_company_mailbox: 'Generic company mailbox (Norway)', company_opt_out: 'Company, unless they object (Finland)', job_related_named: 'Named person, offer relates to their job (Finland)' };
+const PROCESS_LABEL = { legitimate_interests: 'Legitimate interests', consent: 'Their consent', not_personal_data: 'Not personal data (role mailbox only)' };
+const cOpts = (map, cur, blank) => [blank ? h('option', { value: '' }, blank) : null, ...Object.entries(map).map(([v, l]) => h('option', { value: v, selected: v === cur }, l))];
+
+function gateList(g) {
+  return h('div', { class: 'stack' },
+    h('div', { class: 'banner' + (g.pass ? '' : ' bad') }, g.pass ? 'All 14 checks pass for the ' + (g.country || '') + ' rule.' : g.failed.length + ' of 14 checks fail. A live send is blocked until they pass.'),
+    h('div', { class: 'card tablewrap' }, h('table', {}, h('tbody', {}, g.checks.map((c) => h('tr', {}, h('td', {}, c.n), h('td', {}, c.pass ? 'Pass' : 'FAIL'), h('td', {}, h('b', {}, c.label), h('div', { class: 'small-note' }, c.detail))))))));
+}
+
+function compliancePanel(p, id) {
+  const c = p.compliance; const box = h('div', {}); const result = h('div', {});
+  const entity = h('select', {}, cOpts(ENTITY_LABEL, c.legalEntityType)); const kind = h('select', {}, cOpts(KIND_LABEL, c.emailKind)); const origin = h('select', {}, cOpts(ORIGIN_LABEL, c.addressOrigin));
+  const srcUrl = h('input', { value: p.sourceUrl || '', placeholder: 'https://their-site.example/contact', maxlength: '300' });
+  const date = h('input', { type: 'date', value: c.collectedAt ? c.collectedAt.slice(0, 10) : '' });
+  const evidence = h('textarea', { placeholder: 'What proves it: screenshot name, company registry number, page text. At least 10 characters.' }); evidence.value = c.evidence;
+  const role = h('textarea', { placeholder: 'Why this offer relates to this person\'s job. At least 15 characters. Needed in Australia, Canada, France, Ireland, Finland.' }); role.value = c.roleRelevance;
+  const notice = h('input', { type: 'checkbox', style: 'width:auto', checked: c.noRefusalNotice }); const register = h('input', { type: 'checkbox', style: 'width:auto', checked: c.registerChecked });
+  const send = h('select', {}, cOpts(SEND_LABEL, c.basisSend, 'Choose the basis for sending...')); const proc = h('select', {}, cOpts(PROCESS_LABEL, c.basisProcess, 'Choose the basis for processing...'));
+  const pnote = h('textarea', { placeholder: 'Legitimate-interest note: purpose, why it is needed, balance against their rights. At least 20 characters.' }); pnote.value = c.processNote;
+  const showGate = async () => { const { gate } = await get('/api/admin/acquisition/prospects/' + id + '/gate'); result.replaceChildren(gateList(gate)); };
+  const approved = c.approvalStatus === 'approved';
+  box.append(h('div', { class: 'card stack' },
+    h('div', { class: 'row between' }, h('h3', {}, 'Legal record and sending gate'), h('span', { class: 'pill ' + (approved ? 'st-won' : 'st-new') }, approved ? 'Approved by ' + c.approvedBy : c.approvalStatus === 'rejected' ? 'Rejected' : 'Not approved')),
+    h('p', { class: 'small-note' }, 'Every real email passes 14 checks and nothing can skip them. Record the facts here, check them, then approve. Saving any change withdraws the approval. Germany, Switzerland, Netherlands, Belgium, Saudi Arabia and the UAE are blocked. This is research, not a lawyer\'s opinion.'),
+    h('div', { class: 'two' }, h('label', {}, 'Legal entity type', entity), h('label', {}, 'Mailbox type', kind)),
+    h('label', {}, 'Where the address came from', origin),
+    h('div', { class: 'two' }, h('label', {}, 'Source link', srcUrl), h('label', {}, 'Date collected', date)),
+    h('label', {}, 'Evidence', evidence), h('label', {}, 'Role relevance', role),
+    h('label', { class: 'inline', style: 'justify-content:flex-start;gap:10px' }, notice, h('span', {}, 'I checked the page and it shows no "no unsolicited email" notice (Australia, Canada)')),
+    h('label', { class: 'inline', style: 'justify-content:flex-start;gap:10px' }, register, h('span', {}, 'I checked the do-not-call register (Hong Kong)')),
+    h('div', { class: 'two' }, h('label', {}, 'Basis for sending', send), h('label', {}, 'Basis for processing', proc)), h('label', {}, 'Legitimate-interest note', pnote),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => {
+        const body = { legalEntityType: entity.value, emailKind: kind.value, addressOrigin: origin.value, evidence: evidence.value.trim(), roleRelevance: role.value.trim(), noRefusalNotice: notice.checked, registerChecked: register.checked, processNote: pnote.value.trim() };
+        if (srcUrl.value.trim()) body.sourceUrl = srcUrl.value.trim(); if (date.value) body.collectedAt = date.value; if (send.value) body.basisSend = send.value; if (proc.value) body.basisProcess = proc.value;
+        await post('/api/admin/acquisition/prospects/' + id + '/compliance', body); toast('Saved. Approval withdrawn: check and approve again.'); refresh(); }) }, 'Save record'),
+      h('button', { class: 'btn small', onclick: (e) => run(e.target, showGate) }, 'Check the 14 points'),
+      approved ? h('button', { class: 'btn small danger', onclick: (e) => run(e.target, async () => { await post('/api/admin/acquisition/prospects/' + id + '/compliance/approve', { approve: false }); toast('Approval withdrawn.'); refresh(); }) }, 'Withdraw approval')
+        : h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { if (!confirm('Approve this record? You are saying the facts above are true and the country rule is met.')) return; await post('/api/admin/acquisition/prospects/' + id + '/compliance/approve', { approve: true }); toast('Approved.'); refresh(); }) }, 'Approve record')),
+    result));
+  return box;
+}
+
+async function acqRules(box) {
+  const { rules, note } = await get('/api/admin/acquisition/country-rules');
+  const order = { approved: 0, restricted: 1, prohibited: 2 };
+  const sorted = rules.slice().sort((a, b) => order[a.tier] - order[b.tier] || a.name.localeCompare(b.name));
+  const rows = sorted.map((r) => h('tr', {}, h('td', {}, h('b', {}, r.name)), h('td', {}, h('span', { class: 'pill ' + (r.tier === 'prohibited' ? 'st-lost' : r.tier === 'approved' ? 'st-won' : 'st-queued') }, r.tier)),
+    h('td', { class: 'small-note' }, r.note), h('td', {}, h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => {
+      const next = r.tier === 'prohibited' ? null : 'prohibited';
+      if (!next) { toast('Opening a blocked country needs the law checked first. Ask for a code change with the legal reasoning.', true); return; }
+      const reason = prompt('Why block ' + r.name + '? (at least 10 characters)'); if (!reason) return;
+      await patch('/api/admin/acquisition/country-rules/' + r.key, { tier: 'prohibited', reason }); toast(r.name + ' is blocked.'); refresh(); }) }, r.tier === 'prohibited' ? 'Blocked' : 'Block'))));
+  box.replaceChildren(h('div', { class: 'stack' },
+    h('p', { class: 'small-note' }, (note || '') + ' You can block a country at any time here. Opening a blocked country, or loosening a rule, is deliberately not available on this screen: do it only after a lawyer confirms the law, as a reviewed code change.'),
+    h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Country', 'Tier', 'What the research found', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)))));
+}
+
+async function acqGateLog(box) {
+  const { log } = await get('/api/admin/acquisition/gate-log');
+  box.replaceChildren(h('div', { class: 'stack' }, h('p', { class: 'small-note' }, 'Every time the 14 checks ran: a real send, a test send or a preview. The newest 200 are shown.'),
+    log.length ? h('div', { class: 'card tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['When', 'Prospect', 'Kind', 'Result', 'Failed checks', 'By'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, log.map((l) => h('tr', {}, h('td', {}, when(l.at)), h('td', {}, h('a', { href: '#/acquisition/prospect/' + l.prospect_id }, '#' + l.prospect_id)), h('td', {}, l.mode), h('td', {}, l.passed ? 'Pass' : 'Blocked'), h('td', { class: 'small-note' }, JSON.parse(l.failed).join(', ')), h('td', { class: 'small-note' }, l.by)))))) : h('p', { class: 'muted' }, 'Nothing has been checked yet.')));
 }

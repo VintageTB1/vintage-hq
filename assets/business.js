@@ -153,6 +153,9 @@ BIZ.people = async function people(view) {
         if (!window.confirm('Send a new invitation to ' + m.email + '? The earlier link will stop working.')) return;
         const out = await post('/api/admin/team/' + m.id + '/resend-invite'); toast(out.message || 'Invitation sent.'); }) }, 'Resend invitation') : null, ' ', h('button', { class: 'btn small' + (m.active ? ' danger' : ' primary'), onclick: (e) => run(e.target, async () => {
         if (m.active && !window.confirm('Switch off ' + m.name + '? They will be signed out and cannot sign in.')) return; await patch('/api/admin/team/' + m.id, { active: !m.active }); again(); }) }, m.active ? 'Switch off' : 'Switch on'), ' ',
+        (mine.role === 'owner' || (mine.role === 'admin' && m.role === 'staff')) ? h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => {
+          const reason = window.prompt('Reset two-factor for ' + m.name + '? They will be signed out everywhere and must set it up again. Why? (at least 5 characters)'); if (!reason) return;
+          await post('/api/admin/team/' + m.id + '/reset-mfa', { reason }); toast('Two-factor reset for ' + m.name + '.'); again(); }) }, 'Reset two-factor') : null, ' ',
         mine.role === 'owner' ? h('button', { class: 'btn small danger', onclick: (e) => run(e.target, async () => {
           if (!window.confirm('Erase the account of ' + m.name + ' (' + m.email + ') for good? This cannot be undone. You can invite the same email again afterwards.')) return;
           await api('DELETE', '/api/admin/team/' + m.id); toast('Account erased.'); again(); }) }, 'Erase') : null]));
