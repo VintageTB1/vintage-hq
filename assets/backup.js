@@ -7,7 +7,7 @@
   const kids = [h('h1', {}, 'Backup')];
   kids.push(h('div', { class: 'banner' + (st.stale ? ' bad' : ''), style: st.stale ? '' : 'border-color:var(--ok);color:var(--ok)' },
     st.lastBackupAt ? 'Last backup: ' + when(st.lastBackupAt) + ' (' + st.ageDays + ' day(s) ago)' + (st.stale ? '. That is too long ago: take a new one.' : '.') : 'No backup has been taken yet. Take one now.'));
-  kids.push(h('p', { class: 'small-note' }, 'The hosting plan has no automatic backups yet, so this button is the only safety copy of your clients, invoices, payments, books and AI team records. Take one at least once a week and before any update goes live. Database size now: ' + (st.databaseBytes / 1048576).toFixed(1) + ' MB.'));
+  kids.push(h('p', { class: 'small-note' }, 'The hosting plan has no automatic backups yet, so this button is the only safety copy of your clients, invoices, payments, books and people records. Take one at least once a week and before any update goes live. Database size now: ' + (st.databaseBytes / 1048576).toFixed(1) + ' MB.'));
   const pass = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Passphrase (recommended, at least 12 characters)' });
   const msg = h('p', { class: 'small-note' });
   const go = h('button', { class: 'btn primary', type: 'submit' }, 'Download backup');
@@ -19,7 +19,7 @@
     if (!res.ok) { msg.textContent = ''; let data = null; try { data = await res.json(); } catch { /* not json */ } throw new ApiError(res.status, data || {}); }
     const blob = await res.blob(); const name = 'vintage-backup-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + (p ? '.vbk' : '.db');   // the browser cannot read the server's file name across sites
     const url = URL.createObjectURL(blob); const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
-    pass.value = ''; msg.textContent = 'Downloaded: ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB). The copy passed its integrity check before it was sent. Save it from your downloads into Files or iCloud now.';
+    pass.value = ''; msg.textContent = 'Downloaded: ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB). The copy passed its integrity check before it was sent. Move it from your downloads to a safe private place now.';
     toast('Backup downloaded.');
   }); } },
     h('h3', {}, 'Take a backup'), h('label', {}, 'Passphrase', pass),

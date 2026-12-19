@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: Reports. One month at a time: the work, the money, the people, the AI team, workflows and Client Acquisition.
+/* Vintage HQ: Reports. One month at a time: the work, the money and the people.
    Each section appears only if the signed-in account may see it. Figures are counts and totals from your own records; nothing here changes anything.
    Uses the helpers from app.js and ops.js (h, get, usd, small). */
 
@@ -18,9 +18,5 @@
   if (r.money) { const m = r.money; kids.push(h('h2', { style: 'margin-top:20px' }, 'Money'), h('div', { class: 'grid' },
     stat('Invoiced', usd(m.invoicedCents, m.currency)), stat('Received', usd(m.receivedCents, m.currency)), stat('Refunded', usd(m.refundedCents, m.currency)), stat('Unpaid right now', usd(m.outstandingNowCents, m.currency)))); }
   if (r.people) kids.push(h('h2', { style: 'margin-top:20px' }, 'People'), h('div', { class: 'grid' }, stat('Active employees', r.people.activeEmployees), stat('Hired', r.people.hired), stat('Left', r.people.left)));
-  if (r.ai) kids.push(h('h2', { style: 'margin-top:20px' }, 'AI services'), h('div', { class: 'grid' }, stat('AI calls', r.ai.calls), stat('Spent', '$' + (Number(r.ai.spentCents || 0) / 100).toFixed(2)), stat('Blocked or failed', r.ai.blockedOrFailed)),
-    small('The nine AI employees run as coded routines and do not use an AI service, so these figures only count the optional AI drafting tools.'));
-  if (r.workflows) kids.push(h('h2', { style: 'margin-top:20px' }, 'Workflows'), h('div', { class: 'grid' }, stat('Runs', r.workflows.runs), stat('Failed', r.workflows.failed), stat('Waiting for approval now', r.workflows.awaitingApproval)));
-  if (r.acquisition) kids.push(h('h2', { style: 'margin-top:20px' }, 'Client Acquisition'), h('div', { class: 'grid' }, stat('Prospects added', r.acquisition.prospectsAdded), stat('Emails sent', r.acquisition.emailsSent), stat('Won', r.acquisition.won)));
   view.replaceChildren(...kids);
 };

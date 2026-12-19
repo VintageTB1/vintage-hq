@@ -10,6 +10,8 @@ const day = (s) => (s ? String(s).slice(0, 10) : '');
 const sp = (cls) => h('span', { class: 'pill ' + cls }, '');
 const tag = (s, good = [], bad = []) => h('span', { class: 'pill' + (good.includes(s) ? ' live' : bad.includes(s) ? ' dr-rejected' : ''), }, label(s));
 const back = (href, text) => h('p', {}, h('a', { href }, '< ' + text));
+function sessionStorageGet(k) { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } }
+function sessionStorageSet(k, v) { try { sessionStorage.setItem(k, v); } catch { /* private mode */ } }
 const small = (t) => h('div', { class: 'small-note' }, t);
 const tabBar = (tabs, cur, base) => h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: k === cur ? 'on' : '', onclick: () => { location.hash = base + k; } }, l)));
 
@@ -158,7 +160,7 @@ OPS.projects = async function projects(view) {
   if (parts[2]) return projectPage(view, parts[2]);
   const [{ projects: list }, ov, { clients }] = await Promise.all([get('/api/admin/projects'), get('/api/admin/projects-overview'), get('/api/admin/forms')]);
   const stat = (l, n) => h('div', { class: 'card stat' }, h('b', {}, n), h('span', {}, l));
-  const cl = h('select', {}, clients.map((c) => h('option', { value: c.id }, c.name + ' (' + c.email + ')'))); const nm = h('input', { required: true, placeholder: 'Project name' }); const sv = h('select', {}, ['websites', 'marketing', 'ai', 'automation', 'seo', 'other'].map((x) => h('option', { value: x }, x)));
+  const cl = h('select', {}, clients.map((c) => h('option', { value: c.id }, c.name + ' (' + c.email + ')'))); const nm = h('input', { required: true, placeholder: 'Project name' }); const sv = h('select', {}, [['websites', 'Website design and development'], ['ai', 'AI Automation'], ['other', 'Custom solution']].map(([v, l]) => h('option', { value: v }, l)));
   const tg = h('input', { type: 'date' }); const dep = h('input', { placeholder: 'Deposit invoice number, e.g. INV-0001 (optional)' });
   const create = h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
     const out = await post('/api/admin/projects', { clientId: cl.value, name: nm.value.trim(), service: sv.value, targetDate: tg.value || undefined, depositInvoiceId: dep.value.trim() || undefined }); toast('Project created.'); location.hash = '#/projects/' + out.id; }); } },
