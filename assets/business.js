@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: business screens. Leads, billing (invoices, monthly services, clients, sent emails), team access, SEO register.
+/* Vintage HQ: business screens. Leads, billing (invoices, monthly services, clients, sent emails), team access.
    Uses the helpers from app.js and ops.js (h, get, post, patch, api, run, toast, pill, when, toCents, usd, label, day, tabBar, small, viewFile).
    Nothing here decides money or access by itself: the API enforces every rule and says why when it refuses.
    Text from the API is always inserted as text, never as HTML. */
@@ -57,9 +57,9 @@ BIZ.billing = async function billing(view) {
   const tab = location.hash.split('/')[2] || 'summary';
   const body = h('div', { class: 'stack' });
   view.replaceChildren(h('h1', {}, 'Billing'),
-    tabBar([['summary', 'Summary'], ['invoices', 'Invoices'], ['services', 'Monthly services'], ['clients', 'Clients'], ['emails', 'Sent emails']], tab, '#/billing/'), body);
+    tabBar([['summary', 'Summary'], ['invoices', 'Invoices'], ['services', 'Monthly services'], ['careplans', 'Care plan prices'], ['clients', 'Clients'], ['emails', 'Sent emails']], tab, '#/billing/'), body);
   const again = () => billing(view);
-  await ({ summary: billSummary, invoices: billInvoices, services: billServices, clients: billClients, emails: billEmails }[tab] || billSummary)(body, again);
+  await ({ summary: billSummary, invoices: billInvoices, services: billServices, careplans: billCarePlans, clients: billClients, emails: billEmails }[tab] || billSummary)(body, again);
 };
 
 async function billSummary(body, again) {
@@ -104,7 +104,7 @@ async function billInvoices(body, again) {
 
 async function billServices(body, again) {
   const [{ subscriptions }, { clients }] = await Promise.all([get('/api/admin/subscriptions'), get('/api/admin/clients')]);
-  body.append(small('A monthly service is an ongoing plan, such as a care plan or marketing. The system invoices it each month. Cancelling stops future invoices only.'));
+  body.append(small('A monthly service is an ongoing plan, such as a website care plan, hosting and updates, or an AI automation support plan. The system invoices it each month. Cancelling stops future invoices only.'));
   body.append(subscriptions.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Service', 'Client', 'Plan', 'Per month', 'Next invoice', 'Status'].map((t) => h('th', {}, t)))),
     h('tbody', {}, subscriptions.map((s) => {
       const st = h('select', {}, opts(['active', 'due', 'overdue', 'cancelled'], s.status));
@@ -112,11 +112,21 @@ async function billServices(body, again) {
       return h('tr', {}, h('td', {}, s.id), h('td', {}, s.clientName), h('td', {}, s.plan), h('td', {}, usd(s.amountCents)), h('td', {}, day(s.next)), h('td', {}, st));
     })))) : h('p', { class: 'muted' }, 'No monthly services yet.'));
   const who = h('select', {}, clients.map((c) => h('option', { value: c.id }, c.name + ' (' + c.email + ')')));
-  const plan = h('input', { required: true, maxlength: 80, placeholder: 'For example Website care plan, Growth' }); const amt = h('input', { required: true, type: 'number', min: '0.01', step: '0.01' });
+  const plan = h('input', { required: true, maxlength: 80, placeholder: 'For example Website care plan, AI Automation support' }); const amt = h('input', { required: true, type: 'number', min: '0.01', step: '0.01' });
   const next = h('input', { type: 'number', min: '0', max: '365', value: '30' });
   body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
     await post('/api/admin/subscriptions', { clientId: who.value, plan: plan.value.trim(), amountCents: toCents(amt.value), nextInDays: Number(next.value || 30) }); toast('Monthly service added.'); plan.value = ''; amt.value = ''; again(); }); } },
     h('h3', {}, 'Add a monthly service'), field('Client', who), field('Plan', plan), field('Amount per month (USD)', amt), field('First invoice in (days)', next), h('button', { class: 'btn primary', type: 'submit', disabled: !clients.length }, 'Add service')));
+}
+
+async function billCarePlans(body, again) {
+  const { carePlans } = await get('/api/admin/pricing/care-plans');
+  body.append(small('Website care plans are optional. These are the monthly prices shown to clients in the portal and on the website. Changing a price does not change monthly services that already exist. Owner only.'));
+  const inputs = carePlans.map((p) => h('input', { type: 'number', min: '1', max: '10000', step: '1', required: true, value: String(p.month) }));
+  body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
+    const out = {}; carePlans.forEach((p, i) => { out[p.tier] = Number(inputs[i].value); });
+    await patch('/api/admin/pricing/care-plans', out); toast('Care plan prices saved.'); again(); }); } },
+    h('h3', {}, 'Care plan prices'), carePlans.map((p, i) => field(p.tier + ' (USD per month, whole dollars)', inputs[i])), h('button', { class: 'btn primary', type: 'submit' }, 'Save prices')));
 }
 
 async function billClients(body, again) {
@@ -166,38 +176,4 @@ BIZ.people = async function people(view) {
     h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Email', 'Role', 'Status', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows))),
     h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => { await post('/api/admin/team', { name: name.value.trim(), email: email.value.trim(), role: role.value }); toast('Invitation sent.'); again(); }); } },
       h('h3', {}, 'Add a team member'), field('Name', name), field('Email', email), field('Role', role), small('Team members must set up two-factor sign-in before they can use HQ.'), h('button', { class: 'btn primary', type: 'submit' }, 'Send invitation')));
-};
-
-/* =============================== SEO register =============================== */
-BIZ.seo = async function seo(view) {
-  const tab = location.hash.split('/')[2] || 'rankings';
-  const { backlinks, rankings, note } = await get('/api/admin/seo');
-  const again = () => seo(view);
-  const body = h('div', { class: 'stack' });
-  view.replaceChildren(h('h1', {}, 'SEO register'), small(note + ' Rankings need a source and the date they were measured, for example Google Search Console.'),
-    tabBar([['rankings', 'Rankings (' + rankings.length + ')'], ['links', 'Backlinks (' + backlinks.length + ')']], tab, '#/seo/'), body);
-  const del = (path) => (e) => run(e.target, async () => { if (!window.confirm('Delete this entry?')) return; await api('DELETE', path); again(); });
-  if (tab === 'links') {
-    body.append(backlinks.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Link from', 'To our page', 'Anchor', 'Type', 'Status', 'Note', ''].map((t) => h('th', {}, t)))),
-      h('tbody', {}, backlinks.map((b) => {
-        const st = h('select', {}, opts(['prospect', 'requested', 'live', 'lost', 'rejected'], b.status)); const nt = h('input', { maxlength: 500, value: b.note || '' });
-        return h('tr', {}, h('td', {}, b.url), h('td', {}, b.target_page), h('td', {}, b.anchor), h('td', {}, b.kind), h('td', {}, st), h('td', {}, nt),
-          h('td', {}, h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch('/api/admin/seo/backlinks/' + b.id, { status: st.value, note: nt.value }); toast('Saved.'); again(); }) }, 'Save'), h('button', { class: 'btn small danger', onclick: del('/api/admin/seo/backlinks/' + b.id) }, 'Delete'))));
-      })))) : h('p', { class: 'muted' }, 'No backlinks recorded.'));
-    const url = h('input', { required: true, type: 'url', placeholder: 'https://' }); const target = h('input', { maxlength: 200, placeholder: '/' }); const anchor = h('input', { maxlength: 200 }); const kind = h('input', { maxlength: 60, placeholder: 'Directory, guest post, partner...' });
-    const status = h('select', {}, opts(['prospect', 'requested', 'live', 'lost', 'rejected'], 'prospect')); const nt = h('input', { maxlength: 500 });
-    body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => { await post('/api/admin/seo/backlinks', { url: url.value.trim(), targetPage: target.value.trim(), anchor: anchor.value.trim(), kind: kind.value.trim(), status: status.value, note: nt.value.trim() }); toast('Added.'); again(); }); } },
-      h('h3', {}, 'Add a backlink'), field('Page that links to us', url), field('Our page it points to', target), field('Anchor text', anchor), field('Type', kind), field('Status', status), field('Note', nt), h('button', { class: 'btn primary', type: 'submit' }, 'Add')));
-    return;
-  }
-  body.append(rankings.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Measured', 'Keyword', 'Country', 'Page', 'Position', 'Impressions', 'Clicks', 'Source', ''].map((t) => h('th', {}, t)))),
-    h('tbody', {}, rankings.map((r) => h('tr', {}, h('td', {}, r.measured_on), h('td', {}, r.keyword), h('td', {}, r.country), h('td', {}, r.page), h('td', {}, r.position ?? ''), h('td', {}, r.impressions ?? ''), h('td', {}, r.clicks ?? ''), h('td', {}, r.source),
-      h('td', {}, h('button', { class: 'btn small danger', onclick: del('/api/admin/seo/rankings/' + r.id) }, 'Delete'))))))) : h('p', { class: 'muted' }, 'No rankings recorded.'));
-  const kw = h('input', { required: true, maxlength: 120 }); const ct = h('input', { required: true, maxlength: 40 }); const pg = h('input', { maxlength: 200, placeholder: '/' });
-  const pos = h('input', { type: 'number', min: '0', step: '0.1' }); const imp = h('input', { type: 'number', min: '0' }); const clk = h('input', { type: 'number', min: '0' });
-  const src = h('input', { required: true, maxlength: 80, placeholder: 'Google Search Console' }); const on = h('input', { required: true, type: 'date', value: todayStr(), max: todayStr() });
-  body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
-    const num = (i) => (i.value === '' ? null : Number(i.value));
-    await post('/api/admin/seo/rankings', { keyword: kw.value.trim(), country: ct.value.trim(), page: pg.value.trim(), position: num(pos), impressions: num(imp), clicks: num(clk), source: src.value.trim(), measuredOn: on.value }); toast('Added.'); again(); }); } },
-    h('h3', {}, 'Add a ranking'), field('Keyword', kw), field('Country', ct), field('Page', pg), field('Position', pos), field('Impressions', imp), field('Clicks', clk), field('Source', src), field('Date measured', on), h('button', { class: 'btn primary', type: 'submit' }, 'Add')));
 };
