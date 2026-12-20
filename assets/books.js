@@ -1,8 +1,8 @@
 'use strict';
 /* Vintage HQ: Books (the company ledger). Overview, review of drafts, entries, adding entries, reports and exports, settings.
    Uses the helpers from app.js, ops.js and business.js (h, get, post, patch, api, run, toast, when, toCents, usd, day, tabBar, small, field, opts, saveFile, todayStr).
-   Every figure comes from the API, calculated there. Nothing here adds or estimates a number. Entries created here are always drafts until you approve them.
-   Quick-add text, receipt reading and written summaries are not part of this screen. */
+   Every figure comes from the API, calculated there. Nothing here adds or estimates a number. Books is manual: you type the details in and the API creates the ledger lines.
+   There is no AI in Books. */
 
 (window.HQ_PAGES = window.HQ_PAGES || {}).books = async function books(view) {
   const tab = location.hash.split('/')[2] || 'overview';
@@ -14,7 +14,7 @@
 };
 
 const bk = (cents) => (cents < 0 ? '-' : '') + '$' + (Math.abs(Number(cents || 0)) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const sourceNote = (s) => ({ billing: 'from billing', manual: 'typed in', csv: 'bank file', 'ai-chat': 'typed text', receipt: 'receipt' }[s] || s);
+const sourceNote = (s) => ({ billing: 'from billing', manual: 'typed in', csv: 'bank file', 'ai-chat': 'typed text (old)', receipt: 'receipt (old)' }[s] || s);
 
 async function bkOverview(body) {
   const d = await get('/api/admin/books/dashboard');
@@ -60,16 +60,21 @@ async function bkEntries(body, again) {
 }
 
 async function bkAdd(body, again) {
-  const { accounts } = await get('/api/admin/books/settings');
+  const { accounts, settings } = await get('/api/admin/books/settings');
   const kind = h('select', {}, opts([['expense', 'Money out (expense)'], ['income', 'Money in (income)']], 'expense'));
   const date = h('input', { required: true, type: 'date', value: todayStr(), max: todayStr() }); const memo = h('input', { required: true, maxlength: 80, placeholder: 'What it was' });
   const amt = h('input', { required: true, type: 'number', min: '0.01', step: '0.01' });
   const acct = h('select', {}); const fill = () => acct.replaceChildren(h('option', { value: '' }, 'Let the system suggest'), ...accounts.filter((a) => a.type === (kind.value === 'income' ? 'revenue' : 'expense')).map((a) => h('option', { value: a.code }, a.code + ' ' + a.name)));
-  fill(); kind.addEventListener('change', fill);
-  body.append(small('Entries you add here are drafts. Approve them under To review.'));
+  const vat = h('input', { type: 'checkbox' }); const vatRow = h('label', { class: 'check' }, vat, ' The amount includes VAT');
+  const now = h('input', { type: 'checkbox', checked: true }); const nowRow = h('label', { class: 'check' }, now, ' Post to the books now (untick to keep it as a draft to review later)');
+  const showVat = () => { vatRow.hidden = !(settings && settings.vatOn && kind.value === 'income'); if (vatRow.hidden) vat.checked = false; };
+  fill(); showVat(); kind.addEventListener('change', () => { fill(); showVat(); });
+  body.append(small('You type in the details and Books creates the ledger entry for you. Check the figures before you save: once an entry is posted it can only be reversed, not edited.'));
   body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => {
-    await post('/api/admin/books/entries', { kind: kind.value, date: date.value, memo: memo.value.trim(), amountCents: toCents(amt.value), acct: acct.value || undefined }); toast('Draft added. Approve it under To review.'); memo.value = ''; amt.value = ''; } ); } },
-    h('h3', {}, 'Add an entry'), field('Type', kind), field('Date', date), field('What it was', memo), field('Amount (USD)', amt), field('Category', acct), h('button', { class: 'btn primary', type: 'submit' }, 'Add as draft')));
+    const posted = now.checked;
+    await post('/api/admin/books/entries', { kind: kind.value, date: date.value, memo: memo.value.trim(), amountCents: toCents(amt.value), acct: acct.value || undefined, vat: vat.checked || undefined, approve: posted });
+    toast(posted ? 'Entry posted to the books.' : 'Draft added. Approve it under To review.'); memo.value = ''; amt.value = ''; } ); } },
+    h('h3', {}, 'Add an entry'), field('Type', kind), field('Date', date), field('What it was', memo), field('Amount (USD)', amt), field('Category', acct), vatRow, nowRow, h('button', { class: 'btn primary', type: 'submit' }, 'Save entry')));
   const file = h('input', { type: 'file', accept: '.csv,text/csv' }); const msg = h('p', { class: 'small-note' });
   body.append(h('div', { class: 'card stack' }, h('h3', {}, 'Import a bank statement'),
     small('A CSV file with at least a date column and a description (or memo) column, plus amounts. Rows already recorded are matched and skipped. New rows become drafts.'), file,
