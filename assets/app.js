@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: sign-in, overview, AI workforce console, integrations and features, security.
+/* Vintage HQ: sign-in, overview, AI services console, integrations and features, security.
    Talks only to the Vintage API with the va_hq cookie. No keys live in this code. All text is inserted
    with textContent, never as HTML, so nothing returned by the API can run as script. */
 
@@ -291,7 +291,7 @@ function featureCard(x, dep, toolStates) {
       x.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { status: 'off' }); refresh(); }) }, 'Switch off')));
 }
 
-/* ---------- AI workforce ---------- */
+/* ---------- AI services ---------- */
 const TEMPLATES = [
   { key: 'prospect-researcher', name: 'Prospect researcher', what: 'Summarises what a company does and what it may need, from facts you give it.',
     instructions: 'You research prospective clients for Vintage Advertising, a small agency that builds websites, AI chatbots and marketing. You are given facts about a company. Write a short brief: what the company does, what it may need from us, and any gaps in what you were given. Use only the facts provided. If a fact is missing, say it is missing; never guess or invent details. You only produce a draft for a human to read. You never contact anyone.' },
@@ -320,7 +320,7 @@ async function ai(view) {
   const tabs = [['workers', 'AI workers'], ['providers', 'Providers'], ['approvals', 'Approvals'], ['usage', 'Usage']];
   const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: k === tab ? 'on' : '', onclick: () => { location.hash = '#/ai/' + k; } }, l)));
   const body = h('div', {});
-  view.replaceChildren(h('h1', {}, 'AI workforce'), bar, body);
+  view.replaceChildren(h('h1', {}, 'AI services'), bar, body);
   await ({ workers: tabWorkers, providers: tabProviders, approvals: tabApprovals, usage: tabUsage }[tab] || tabWorkers)(body);
 }
 const refresh = () => route();

@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: Reports. One month at a time: the work, the money, the people, the AI team, workflows and Client Acquisition.
+/* Vintage HQ: Reports. One month at a time: the work, the money, the people, workflows and Client Acquisition.
    Each section appears only if the signed-in account may see it. Figures are counts and totals from your own records; nothing here changes anything.
    Uses the helpers from app.js and ops.js (h, get, usd, small). */
 
