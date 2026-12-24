@@ -19,7 +19,7 @@ function describeStep(s) {
     case 'wait': return 'Wait ' + (s.seconds >= 86400 ? Math.round(s.seconds / 86400) + ' day(s)' : s.seconds >= 3600 ? Math.round(s.seconds / 3600) + ' hour(s)' : s.seconds + ' second(s)');
     case 'approval': return 'Ask ' + (s.minRole || 'admin') + ' to approve: ' + s.title;
     case 'action': return s.action === 'send_email' ? 'Email ' + s.to + ': ' + s.subject : s.action === 'notify_owner' ? 'Tell you: ' + s.subject : 'Write to the log: ' + s.message;
-    case 'ai_worker': return 'Ask AI worker "' + s.worker + '" and keep the answer as ' + s.saveAs;
+    case 'check_document': return 'Check the ' + s.kind + ' against the rules and keep the report as ' + s.saveAs;
     default: return s.type;
   }
 }
@@ -46,7 +46,7 @@ pages.workflows = async function workflows(view) {
   } }, h('h3', {}, 'Add a workflow'), h('div', { class: 'two' }, h('label', {}, 'Key (lowercase, - _)', key), h('label', {}, 'Name', name)), h('label', {}, 'Description', desc),
   h('div', { class: 'two' }, h('label', {}, 'Starts', type), h('label', {}, 'Event', evt)),
   h('label', {}, 'Steps (JSON list). The example above is a safe starting point.', def),
-  h('p', { class: 'small-note' }, 'Step types: set, condition, wait, approval, action (log, notify_owner, send_email), ai_worker. The server checks the steps and tells you what to fix.'),
+  h('p', { class: 'small-note' }, 'Step types: set, condition, wait, approval, action (log, notify_owner, send_email), check_document. The server checks the steps and tells you what to fix.'),
   h('button', { class: 'btn primary', type: 'submit' }, 'Add workflow')));
   view.replaceChildren(h('div', { class: 'stack' }, kids));
 };
