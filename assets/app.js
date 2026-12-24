@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: sign-in, overview, AI services console, integrations and features, security.
+/* Vintage HQ: sign-in, overview, approvals, integrations and features, security.
    Talks only to the Vintage API with the va_hq cookie. No keys live in this code. All text is inserted
    with textContent, never as HTML, so nothing returned by the API can run as script. */
 
@@ -220,23 +220,23 @@ function toolCard(i) {
 }
 
 async function tabFeatures(box) {
-  const [{ features }, { integrations: tools }, { providers }, deps] = await Promise.all([
-    get('/api/admin/features'), get('/api/admin/integrations'), get('/api/admin/ai/providers'),
+  const [{ features }, { integrations: tools }, deps] = await Promise.all([
+    get('/api/admin/features'), get('/api/admin/integrations'),
     get('/api/admin/org/departments').catch(() => ({ departments: [] }))]);
   const depList = deps.departments || [];
   const depName = (id) => { const d = depList.find((x) => x.id === id); return d ? d.name : id == null ? 'No department' : 'Department ' + id; };
   const kids = [h('p', { class: 'small-note' }, 'A feature is one thing a department can do with a tool, for example "find prospects" using a prospecting tool. New features start off and need your approval each time they act. A feature can only go live when the tool it uses is live.')];
-  for (const x of features) kids.push(featureCard(x, depName(x.departmentId), [...tools.map((t) => [t.key, t.status]), ...providers.map((p) => [p.key, p.status])]));
+  for (const x of features) kids.push(featureCard(x, depName(x.departmentId), [...tools.map((t) => [t.key, t.status])]));
   if (!features.length) kids.push(h('p', { class: 'muted' }, 'No features yet. Add one below. It starts switched off.'));
 
   const toolSel = h('select', { name: 'toolKey' });
   const fillTools = (type) => {
-    const src = type === 'integration' ? tools : type === 'ai_provider' ? providers : [];
+    const src = type === 'integration' ? tools : [];
     toolSel.replaceChildren(...src.map((t) => h('option', { value: t.key }, t.name + ' (' + t.status + ')')));
     toolSel.disabled = src.length === 0;
   };
   const typeSel = h('select', { name: 'toolType', onchange: (e) => fillTools(e.target.value) },
-    h('option', { value: 'none' }, 'No tool'), h('option', { value: 'integration' }, 'A tool from the Tools tab'), h('option', { value: 'ai_provider' }, 'An AI provider'));
+    h('option', { value: 'none' }, 'No tool'), h('option', { value: 'integration' }, 'A tool from the Tools tab'));
   fillTools('none');
   const f = h('form', { class: 'card form', onsubmit: (ev) => {
     ev.preventDefault(); const x = ev.target;
@@ -276,7 +276,7 @@ function featureCard(x, dep, toolStates) {
   };
   return h('div', { class: 'card stack' },
     h('div', { class: 'row between' }, h('div', {}, h('h3', {}, x.name + ' ', pill(x.status)), h('span', { class: 'small-note' }, dep + ' - ' + x.key)),
-      h('div', { class: 'small-note' }, x.toolType === 'none' ? 'No tool' : (x.toolType === 'ai_provider' ? 'AI provider: ' : 'Tool: ') + x.toolKey + ' (' + toolStatus + ')')),
+      h('div', { class: 'small-note' }, x.toolType === 'none' ? 'No tool' : 'Tool: ' + x.toolKey + ' (' + toolStatus + ')')),
     h('div', { class: 'small-note' }, x.testedAt ? 'Tested ' + when(x.testedAt) : 'Not tested yet'),
     h('label', {}, 'Name', name), h('label', {}, 'What it does', desc), h('label', {}, 'Settings (JSON, never keys)', cfg),
     h('label', { class: 'check' }, approval, 'Needs my approval each time it acts'),
@@ -291,66 +291,13 @@ function featureCard(x, dep, toolStates) {
       x.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { status: 'off' }); refresh(); }) }, 'Switch off')));
 }
 
-/* ---------- AI services ---------- */
+/* ---------- approvals ---------- */
 async function ai(view) {
-  const tab = (location.hash.split('/')[2]) || 'providers';
-  const tabs = [['providers', 'Providers'], ['approvals', 'Approvals'], ['usage', 'Usage']];
-  const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: k === tab ? 'on' : '', onclick: () => { location.hash = '#/ai/' + k; } }, l)));
   const body = h('div', {});
-  view.replaceChildren(h('h1', {}, 'AI services'), bar, body);
-  await ({ providers: tabProviders, approvals: tabApprovals, usage: tabUsage }[tab] || tabProviders)(body);
+  view.replaceChildren(h('h1', {}, 'Approvals'), body);
+  await tabApprovals(body);
 }
 const refresh = () => route();
-
-async function tabProviders(box) {
-  const out = await get('/api/admin/ai/providers');
-  const kids = [];
-  kids.push(h('div', { class: 'card kill' }, h('div', { class: 'row between' },
-    h('div', {}, h('h3', {}, 'Kill switch'), h('span', { class: 'small-note' }, out.killSwitch ? 'ALL AI calls are stopped.' : 'AI calls are allowed (only for providers that are switched on).')),
-    h('button', { class: 'btn ' + (out.killSwitch ? '' : 'danger'), onclick: (e) => run(e.target, async () => { await post('/api/admin/ai/kill-switch', { on: !out.killSwitch }); refresh(); }) }, out.killSwitch ? 'Turn AI back on' : 'Stop all AI now'))));
-  kids.push(h('p', { class: 'small-note' }, 'Spent this month across all providers: ' + money(out.spentThisMonthCents)));
-
-  for (const p of out.providers) kids.push(providerCard(p, out));
-  if (!out.providers.length) kids.push(h('p', { class: 'muted' }, 'No provider yet. Add one below. It starts switched off.'));
-
-  const f = h('form', { class: 'card form', onsubmit: (ev) => {
-    ev.preventDefault(); const x = ev.target;
-    run(x.querySelector('button'), async () => {
-      await post('/api/admin/ai/providers', { key: x.key.value.trim(), name: x.name.value.trim(), kind: x.kind.value, baseUrl: x.baseUrl.value.trim(),
-        model: x.model.value.trim(), inputCentsPerMtok: toCents(x.inp.value || 0), outputCentsPerMtok: toCents(x.outp.value || 0), monthlyCapCents: toCents(x.cap.value || 0) });
-      toast('Provider added (switched off).'); refresh();
-    });
-  } },
-  h('h3', {}, 'Add a provider'),
-  h('div', { class: 'two' }, h('label', {}, 'Key (letters, numbers, - _)', h('input', { name: 'key', required: true, placeholder: 'anthropic' })), h('label', {}, 'Name', h('input', { name: 'name', required: true, placeholder: 'Anthropic' }))),
-  h('div', { class: 'two' }, h('label', {}, 'Kind', h('select', { name: 'kind' }, h('option', { value: 'anthropic' }, 'Anthropic'), h('option', { value: 'openai_compatible' }, 'OpenAI-compatible'))),
-    h('label', {}, 'Address (only for OpenAI-compatible, https)', h('input', { name: 'baseUrl', placeholder: 'https://...' }))),
-  h('label', {}, 'Model name (copy it from the provider)', h('input', { name: 'model', required: true })),
-  h('div', { class: 'two' }, h('label', {}, 'Input price, $ per million tokens', h('input', { name: 'inp', type: 'number', step: '0.01', min: '0', value: '0' })), h('label', {}, 'Output price, $ per million tokens', h('input', { name: 'outp', type: 'number', step: '0.01', min: '0', value: '0' }))),
-  h('label', {}, 'Monthly spending cap, $ (it stops at this amount)', h('input', { name: 'cap', type: 'number', step: '1', min: '0', value: '0' })),
-  h('button', { class: 'btn primary', type: 'submit' }, 'Add provider'));
-  kids.push(f);
-  box.replaceChildren(h('div', { class: 'stack' }, kids));
-}
-
-function providerCard(p, all) {
-  const isDefault = all.defaultProvider === p.key;
-  const keyInput = h('input', { type: 'password', placeholder: 'Paste the API key', autocomplete: 'off' });
-  return h('div', { class: 'card stack' },
-    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, p.name + ' ', pill(p.status), isDefault ? ' (default)' : ''), h('span', { class: 'small-note' }, p.model + ' - ' + p.kind)),
-      h('div', { class: 'small-note' }, money(p.spentThisMonthCents) + ' of ' + money(p.monthlyCapCents) + ' this month')),
-    h('div', { class: 'small-note' }, (p.secretSet ? 'Key set (ends ' + p.secretHint + ')' : 'No key yet') + ' - ' + (p.testedAt ? 'tested ' + when(p.testedAt) : 'not tested')),
-    h('div', { class: 'row' }, keyInput, h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post(`/api/admin/ai/providers/${p.key}/secret`, { secret: keyInput.value }); keyInput.value = ''; toast('Key saved. It is stored sealed and never shown again.'); refresh(); }) }, 'Save key')),
-    h('div', { class: 'row' },
-      p.status === 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/ai/providers/${p.key}`, { status: 'test' }); refresh(); }) }, 'Put in test mode'),
-      p.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { const r = await post(`/api/admin/ai/providers/${p.key}/test`); toast('Test worked. Reply: ' + r.reply); refresh(); }) }, 'Run a test call'),
-      p.status === 'test' && h('button', { class: 'btn small primary', onclick: (e) => {
-        if (!confirm(`Switch ${p.name} on? It can spend up to ${money(p.monthlyCapCents)} a month.`)) return;
-        run(e.target, async () => { await patch(`/api/admin/ai/providers/${p.key}`, { status: 'live', acknowledgeCapCents: p.monthlyCapCents }); refresh(); });
-      } }, 'Switch on'),
-      p.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/ai/providers/${p.key}`, { status: 'off' }); refresh(); }) }, 'Switch off'),
-      !isDefault && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post('/api/admin/ai/default-provider', { key: p.key }); refresh(); }) }, 'Make default')));
-}
 
 async function tabApprovals(box) {
   const { approvals } = await get('/api/admin/approvals');
@@ -364,17 +311,6 @@ async function tabApprovals(box) {
   })));
 }
 
-async function tabUsage(box) {
-  const [u, c] = await Promise.all([get('/api/admin/ai/usage'), get('/api/admin/ai/calls?limit=30')]);
-  const tbl = (title, rows) => h('div', { class: 'card tablewrap' }, h('h3', {}, title), rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Calls', 'Cost', 'Tokens in/out', 'Errors', 'Blocked'].map((x) => h('th', {}, x)))),
-    h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.name), h('td', {}, r.calls), h('td', {}, money(r.cost_cents)), h('td', {}, r.tokens_in + ' / ' + r.tokens_out), h('td', {}, r.errors || 0), h('td', {}, r.blocked || 0)))))
-    : h('p', { class: 'muted' }, 'No calls this month.'));
-  box.replaceChildren(h('div', { class: 'stack' }, tbl('This month by provider', u.byProvider), tbl('This month by feature', u.byFeature),
-    h('div', { class: 'card tablewrap' }, h('h3', {}, 'Recent calls (no prompts or keys are ever stored)'), c.calls.length ? h('table', {}, h('thead', {}, h('tr', {}, ['When', 'Provider', 'Feature', 'Status', 'Cost', 'Test'].map((x) => h('th', {}, x)))),
-      h('tbody', {}, c.calls.map((r) => h('tr', {}, h('td', {}, when(r.at)), h('td', {}, r.provider_key), h('td', {}, r.feature), h('td', {}, r.status + (r.error ? ': ' + r.error : '')), h('td', {}, money(r.cost_cents)), h('td', {}, r.test ? 'yes' : ''))))) : h('p', { class: 'muted' }, 'No calls yet.'))));
-}
-
-/* ---------- security: two-factor ---------- */
 async function security(view) {
   const box = h('div', { class: 'stack' });
   view.replaceChildren(h('h1', {}, 'Security'), box);

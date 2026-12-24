@@ -275,7 +275,7 @@ async function acqReport(box) {
   const r = await get('/api/admin/acquisition/report');
   const stat = (label, v) => h('div', { class: 'card stat' }, h('b', {}, v ?? '-'), h('span', {}, label));
   box.replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid' }, stat('Emails sent (real)', r.emailsSent), stat('Replies', r.replied), stat('Reply rate', r.replyRate == null ? '-' : r.replyRate + '%'), stat('Won', r.won),
-    stat('AI cost this month', money(r.aiCostThisMonthCents)), stat('AI cost per win', r.costPerWonCents == null ? '-' : money(r.costPerWonCents)), stat('Do not contact', r.suppressed)),
+    stat('Do not contact', r.suppressed)),
     h('div', { class: 'card tablewrap' }, h('h3', {}, 'Prospects by status'), h('table', {}, h('tbody', {}, STATUS_LIST.map((s) => h('tr', {}, h('td', {}, statusPill(s)), h('td', {}, r.prospects[s] || 0))))))));
 }
 
