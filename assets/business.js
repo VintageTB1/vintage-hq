@@ -24,6 +24,36 @@ const field = (text, input) => h('label', {}, text, input);
 const opts = (list, cur) => list.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, label(o)]; return h('option', { value: v, selected: v === cur }, l); });
 
 /* =============================== leads =============================== */
+function addLeadForm(done) {
+  const input = (name, extra) => h('input', { name, ...extra });
+  const service = h('select', { name: 'service' }, opts(['Not sure yet', 'Website', 'Marketing', 'AI automation', 'Custom technology'].map((s) => [s, s]), 'Not sure yet'));
+  const form = h('form', { class: 'stack' },
+    field('Name', input('name', { required: true, maxlength: 100 })),
+    field('Email', input('email', { type: 'email', maxlength: 200 })),
+    field('Phone or WhatsApp', input('phone', { type: 'tel', maxlength: 30 })),
+    field('Company', input('business', { maxlength: 300 })),
+    field('Country', input('country', { maxlength: 100 })),
+    field('Location', input('location', { maxlength: 200 })),
+    field('Service', service),
+    field('Enquiry', h('textarea', { name: 'enquiry', maxlength: 1500 })),
+    field('Internal notes', h('textarea', { name: 'notes', maxlength: 2000 })),
+    h('button', { class: 'btn small primary', type: 'submit' }, 'Add lead'));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    run(form.querySelector('button'), async () => {
+      const data = Object.fromEntries(new FormData(form));
+      try { await post('/api/admin/leads', data); }
+      catch (err) {
+        if (err.code !== 'possible_duplicate') throw err;
+        if (!window.confirm('Possible duplicates:\n\n' + Object.values(err.fields || {}).join('\n') + '\n\nAdd as a separate lead anyway?')) return;
+        await post('/api/admin/leads', { ...data, confirmDuplicate: true });
+      }
+      toast('Lead added.'); done();
+    });
+  });
+  return h('details', { class: 'card' }, h('summary', {}, 'Add lead'), form);
+}
+
 BIZ.leads = async function leads(view) {
   const st = leads.st || ''; const q = leads.q || '';
   const qs = new URLSearchParams(); if (st) qs.set('status', st); if (q) qs.set('q', q);
@@ -34,14 +64,14 @@ BIZ.leads = async function leads(view) {
   sel.addEventListener('change', apply); search.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
   const body = h('div', { class: 'stack' });
   view.replaceChildren(h('h1', {}, 'Leads'),
-    h('p', { class: 'small-note' }, 'People who filled in a form on the website. Change the status as you talk to them. Deleting a lead erases it for good, so use it only when someone asks for their data to be removed.'),
+    h('p', { class: 'small-note' }, 'Enquiries from the website and leads added by the team. Change the status as you talk to them. Deleting a lead erases it for good, so use it only when someone asks for their data to be removed.'),
     h('div', { class: 'row' }, h('label', { class: 'inline' }, 'Show', sel), search, h('button', { class: 'btn small', onclick: apply }, 'Search'),
-      h('button', { class: 'btn small', onclick: () => saveFile('/api/admin/leads.csv' + (qs.toString() ? '?' + qs : ''), 'vintage-leads.csv') }, 'Download CSV')), body);
+      h('button', { class: 'btn small', onclick: () => saveFile('/api/admin/leads.csv' + (qs.toString() ? '?' + qs : ''), 'vintage-leads.csv') }, 'Download CSV')), addLeadForm(() => leads(view)), body);
   if (!rows.length) { body.append(h('p', { class: 'muted' }, 'No leads here.')); return; }
   for (const l of rows) {
     const status = h('select', {}, opts(['new', 'contacted', 'won', 'lost'], l.status)); const notes = h('textarea', { maxlength: 2000, placeholder: 'Notes' }, l.notes || '');
     notes.value = l.notes || '';
-    const info = [['Email', l.email], ['WhatsApp', l.whatsapp], ['Business', l.business], ['Needs', plain(l.needs)], ['Goals', plain(l.goals)], ['Budget', l.budget], ['Timeline', l.timeline], ['Recommended', l.recommended], ['Consultation', l.consultation], ['Score', l.score]].filter(([, v]) => v !== '' && v != null);
+    const info = [['Email', l.email], ['WhatsApp', l.whatsapp], ['Business', l.business], ['Country', l.country], ['Location', l.location], ['Added by', l.created_by], ['Needs', plain(l.needs)], ['Goals', plain(l.goals)], ['Budget', l.budget], ['Timeline', l.timeline], ['Recommended', l.recommended], ['Consultation', l.consultation], ['Score', l.score]].filter(([, v]) => v !== '' && v != null);
     body.append(h('div', { class: 'card stack' },
       h('div', { class: 'row between' }, h('h3', {}, l.name || l.email || 'Lead'), h('span', { class: 'small-note' }, (l.source || 'website') + ' · ' + when(l.created_at))),
       h('div', { class: 'small-note' }, info.map(([k, v]) => h('div', {}, k + ': ' + v))),
