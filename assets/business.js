@@ -24,6 +24,20 @@ const field = (text, input) => h('label', {}, text, input);
 const opts = (list, cur) => list.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, label(o)]; return h('option', { value: v, selected: v === cur }, l); });
 
 /* =============================== leads =============================== */
+async function convertLead(l, done) {
+  const email = l.email || (window.prompt('This lead has no email address. Enter one for the client account:') || '').trim();
+  if (!email) return;
+  if (!window.confirm('Make ' + (l.name || email) + ' a client? A new account is emailed a link to choose a password.')) return;
+  const url = '/api/admin/leads/' + l.id + '/convert';
+  try { await post(url, { email }); }
+  catch (err) {
+    if (err.code !== 'client_exists') throw err;
+    if (!window.confirm(err.message + ' Link this lead to that account?')) return;
+    await post(url, { email, linkExisting: true });
+  }
+  toast('Lead converted to client.'); done();
+}
+
 function addLeadForm(done) {
   const input = (name, extra) => h('input', { name, ...extra });
   const service = h('select', { name: 'service' }, opts(['Not sure yet', 'Website', 'Marketing', 'AI automation', 'Custom technology'].map((s) => [s, s]), 'Not sure yet'));
@@ -58,7 +72,7 @@ BIZ.leads = async function leads(view) {
   const st = leads.st || ''; const q = leads.q || '';
   const qs = new URLSearchParams(); if (st) qs.set('status', st); if (q) qs.set('q', q);
   const { leads: rows } = await get('/api/admin/leads' + (qs.toString() ? '?' + qs : ''));
-  const sel = h('select', {}, opts([['', 'all'], 'new', 'contacted', 'won', 'lost'], st));
+  const sel = h('select', {}, opts([['', 'all'], 'new', 'contacted', 'won', 'lost', 'converted'], st));
   const search = h('input', { type: 'search', placeholder: 'Search name, email, business', value: q, style: 'max-width:320px' });
   const apply = () => { leads.st = sel.value; leads.q = search.value.trim(); leads(view); };
   sel.addEventListener('change', apply); search.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
@@ -69,15 +83,16 @@ BIZ.leads = async function leads(view) {
       h('button', { class: 'btn small', onclick: () => saveFile('/api/admin/leads.csv' + (qs.toString() ? '?' + qs : ''), 'vintage-leads.csv') }, 'Download CSV')), addLeadForm(() => leads(view)), body);
   if (!rows.length) { body.append(h('p', { class: 'muted' }, 'No leads here.')); return; }
   for (const l of rows) {
-    const status = h('select', {}, opts(['new', 'contacted', 'won', 'lost'], l.status)); const notes = h('textarea', { maxlength: 2000, placeholder: 'Notes' }, l.notes || '');
+    const status = h('select', {}, opts(l.client_id ? ['converted'] : ['new', 'contacted', 'won', 'lost'], l.status)); const notes = h('textarea', { maxlength: 2000, placeholder: 'Notes' }, l.notes || '');
     notes.value = l.notes || '';
-    const info = [['Email', l.email], ['WhatsApp', l.whatsapp], ['Business', l.business], ['Country', l.country], ['Location', l.location], ['Added by', l.created_by], ['Needs', plain(l.needs)], ['Goals', plain(l.goals)], ['Budget', l.budget], ['Timeline', l.timeline], ['Recommended', l.recommended], ['Consultation', l.consultation], ['Score', l.score]].filter(([, v]) => v !== '' && v != null);
+    const info = [['Email', l.email], ['WhatsApp', l.whatsapp], ['Business', l.business], ['Country', l.country], ['Location', l.location], ['Added by', l.created_by], ['Converted', l.converted_at ? when(l.converted_at) + ' by ' + l.converted_by : ''], ['Needs', plain(l.needs)], ['Goals', plain(l.goals)], ['Budget', l.budget], ['Timeline', l.timeline], ['Recommended', l.recommended], ['Consultation', l.consultation], ['Score', l.score]].filter(([, v]) => v !== '' && v != null);
     body.append(h('div', { class: 'card stack' },
       h('div', { class: 'row between' }, h('h3', {}, l.name || l.email || 'Lead'), h('span', { class: 'small-note' }, (l.source || 'website') + ' · ' + when(l.created_at))),
       h('div', { class: 'small-note' }, info.map(([k, v]) => h('div', {}, k + ': ' + v))),
       l.summary ? h('details', {}, h('summary', {}, 'Summary'), h('pre', { class: 'plain' }, l.summary)) : null,
       h('div', { class: 'row' }, h('label', { class: 'inline' }, 'Status', status), notes,
-        h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { await patch('/api/admin/leads/' + l.id, { status: status.value, notes: notes.value }); toast('Saved.'); leads(view); }) }, 'Save'),
+        h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { await patch('/api/admin/leads/' + l.id, l.client_id ? { notes: notes.value } : { status: status.value, notes: notes.value }); toast('Saved.'); leads(view); }) }, 'Save'),
+        l.client_id ? null : h('button', { class: 'btn small', onclick: (e) => run(e.target, () => convertLead(l, () => leads(view))) }, 'Convert to client'),
         h('button', { class: 'btn small danger', onclick: (e) => run(e.target, async () => { if (!window.confirm('Erase this lead for good? This cannot be undone.')) return; await api('DELETE', '/api/admin/leads/' + l.id); toast('Lead erased.'); leads(view); }) }, 'Erase'))));
   }
 };
