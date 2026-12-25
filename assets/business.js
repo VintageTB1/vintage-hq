@@ -168,13 +168,44 @@ async function billClients(body, again) {
   const { clients } = await get('/api/admin/clients');
   body.append(small('Clients sign up themselves in the portal, or you can invite them here. Switching a client off signs them out and stops them signing in. Their records stay.'));
   body.append(clients.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Email', 'Email confirmed', 'Joined', 'Access'].map((t) => h('th', {}, t)))),
-    h('tbody', {}, clients.map((c) => h('tr', {}, h('td', {}, c.name), h('td', {}, c.email), h('td', {}, c.emailVerified ? 'yes' : 'no'), h('td', {}, day(c.createdAt)),
+    h('tbody', {}, clients.map((c) => h('tr', {}, h('td', {}, c.name, h('div', { class: 'small-note' }, [c.company, c.phone, c.services, c.manager && 'Manager: ' + c.manager].filter(Boolean).join(' · '))), h('td', {}, c.email), h('td', {}, c.emailVerified ? 'yes' : 'no'), h('td', {}, day(c.createdAt)),
       h('td', {}, h('button', { class: 'btn small' + (c.active === false ? ' primary' : ' danger'), onclick: (e) => run(e.target, async () => {
         if (c.active !== false && !window.confirm('Switch off ' + c.name + '? They will be signed out.')) return;
         await patch('/api/admin/clients/' + c.id + '/status', { active: c.active === false }); again(); }) }, c.active === false ? 'Switch on' : 'Switch off'))))))) : h('p', { class: 'muted' }, 'No clients yet.'));
-  const name = h('input', { required: true, maxlength: 100 }); const email = h('input', { required: true, type: 'email' });
-  body.append(h('form', { class: 'card form', onsubmit: (ev) => { ev.preventDefault(); run(ev.target.querySelector('button[type=submit]'), async () => { await post('/api/admin/clients', { name: name.value.trim(), email: email.value.trim() }); toast('Invitation sent.'); name.value = ''; email.value = ''; again(); }); } },
-    h('h3', {}, 'Invite a client'), field('Name', name), field('Email', email), h('button', { class: 'btn primary', type: 'submit' }, 'Send invitation')));
+  body.append(await addClientForm(again));
+}
+
+async function addClientForm(done) {
+  const { team } = await get('/api/admin/team');
+  const input = (name, extra) => h('input', { name, ...extra });
+  const manager = h('select', { name: 'managerId' }, opts([['', 'Not assigned'], ...team.filter((m) => m.active).map((m) => [m.id, m.name])], ''));
+  const form = h('form', { class: 'card form', onsubmit: (ev) => {
+    ev.preventDefault();
+    run(form.querySelector('button[type=submit]'), async () => {
+      const fd = new FormData(form);
+      const data = { ...Object.fromEntries(fd), services: fd.getAll('services') };
+      try { await post('/api/admin/clients', data); }
+      catch (err) {
+        if (err.code !== 'possible_duplicate') throw err;
+        if (!window.confirm('Possible duplicates:\n\n' + Object.values(err.fields || {}).join('\n') + '\n\nAdd as a new client anyway?')) return;
+        await post('/api/admin/clients', { ...data, confirmDuplicate: true });
+      }
+      toast('Client added. Invitation sent.'); done();
+    });
+  } },
+    h('h3', {}, 'Add a client'),
+    field('Name', input('name', { required: true, maxlength: 100 })),
+    field('Email', input('email', { required: true, type: 'email' })),
+    field('Company', input('company', { maxlength: 300 })),
+    field('Phone', input('phone', { type: 'tel', maxlength: 30 })),
+    field('Country', input('country', { maxlength: 100 })),
+    field('Location', input('location', { maxlength: 200 })),
+    h('fieldset', {}, h('legend', {}, 'Agreed services'), ['Website', 'Marketing', 'AI automation', 'Custom technology'].map((v) => h('label', { class: 'inline' }, h('input', { type: 'checkbox', name: 'services', value: v }), v))),
+    field('Payment arrangement', h('textarea', { name: 'paymentArrangement', maxlength: 1000 })),
+    field('Project manager', manager),
+    field('Internal notes', h('textarea', { name: 'notes', maxlength: 2000 })),
+    h('button', { class: 'btn primary', type: 'submit' }, 'Add client and send invitation'));
+  return form;
 }
 
 async function billEmails(body) {
