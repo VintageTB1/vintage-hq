@@ -38,6 +38,21 @@ async function convertLead(l, done) {
   toast('Lead converted to client.'); done();
 }
 
+/** A collapsed edit form that sends only the fields the person changed. */
+function editForm(title, fields, url, done) {
+  const inputs = fields.map(([name, , value]) => h('input', { name, value: value || '' }));
+  const form = h('form', { class: 'stack' }, fields.map(([, label], i) => field(label, inputs[i])), h('button', { class: 'btn small primary', type: 'submit' }, 'Save details'));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    run(form.querySelector('button'), async () => {
+      const changed = Object.fromEntries(inputs.filter((el, i) => el.value !== (fields[i][2] || '')).map((el) => [el.name, el.value]));
+      if (!Object.keys(changed).length) return toast('Nothing changed.');
+      await patch(url, changed); toast('Saved.'); done();
+    });
+  });
+  return h('details', {}, h('summary', {}, title), form);
+}
+
 function addLeadForm(done) {
   const input = (name, extra) => h('input', { name, ...extra });
   const service = h('select', { name: 'service' }, opts(['Not sure yet', 'Website', 'Marketing', 'AI automation', 'Custom technology'].map((s) => [s, s]), 'Not sure yet'));
@@ -71,8 +86,8 @@ function addLeadForm(done) {
 BIZ.leads = async function leads(view) {
   const st = leads.st || ''; const q = leads.q || '';
   const qs = new URLSearchParams(); if (st) qs.set('status', st); if (q) qs.set('q', q);
-  const { leads: rows } = await get('/api/admin/leads' + (qs.toString() ? '?' + qs : ''));
-  const sel = h('select', {}, opts([['', 'all'], 'new', 'contacted', 'won', 'lost', 'converted'], st));
+  const { leads: rows, team, statuses } = await get('/api/admin/leads' + (qs.toString() ? '?' + qs : ''));
+  const sel = h('select', {}, opts([['', 'all'], ...[...statuses, 'converted'].map((v) => [v, v.replace(/_/g, ' ')])], st));
   const search = h('input', { type: 'search', placeholder: 'Search name, email, business', value: q, style: 'max-width:320px' });
   const apply = () => { leads.st = sel.value; leads.q = search.value.trim(); leads(view); };
   sel.addEventListener('change', apply); search.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
@@ -83,15 +98,17 @@ BIZ.leads = async function leads(view) {
       h('button', { class: 'btn small', onclick: () => saveFile('/api/admin/leads.csv' + (qs.toString() ? '?' + qs : ''), 'vintage-leads.csv') }, 'Download CSV')), addLeadForm(() => leads(view)), body);
   if (!rows.length) { body.append(h('p', { class: 'muted' }, 'No leads here.')); return; }
   for (const l of rows) {
-    const status = h('select', {}, opts(l.client_id ? ['converted'] : ['new', 'contacted', 'won', 'lost'], l.status)); const notes = h('textarea', { maxlength: 2000, placeholder: 'Notes' }, l.notes || '');
+    const status = h('select', {}, opts((l.client_id ? ['converted'] : statuses).map((v) => [v, v.replace(/_/g, ' ')]), l.status));
+    const owner = h('select', {}, opts([['', 'Not assigned'], ...team.map((m) => [m.id, m.name])], l.assigned_to || '')); const notes = h('textarea', { maxlength: 2000, placeholder: 'Notes' }, l.notes || '');
     notes.value = l.notes || '';
-    const info = [['Email', l.email], ['WhatsApp', l.whatsapp], ['Business', l.business], ['Country', l.country], ['Location', l.location], ['Added by', l.created_by], ['Converted', l.converted_at ? when(l.converted_at) + ' by ' + l.converted_by : ''], ['Needs', plain(l.needs)], ['Goals', plain(l.goals)], ['Budget', l.budget], ['Timeline', l.timeline], ['Recommended', l.recommended], ['Consultation', l.consultation], ['Score', l.score]].filter(([, v]) => v !== '' && v != null);
+    const info = [['Email', l.email], ['WhatsApp', l.whatsapp], ['Business', l.business], ['Country', l.country], ['Location', l.location], ['Added by', l.created_by], ['Last activity', l.updated_at ? when(l.updated_at) : ''], ['Converted', l.converted_at ? when(l.converted_at) + ' by ' + l.converted_by : ''], ['Needs', plain(l.needs)], ['Goals', plain(l.goals)], ['Budget', l.budget], ['Timeline', l.timeline], ['Recommended', l.recommended], ['Consultation', l.consultation], ['Score', l.score]].filter(([, v]) => v !== '' && v != null);
     body.append(h('div', { class: 'card stack' },
       h('div', { class: 'row between' }, h('h3', {}, l.name || l.email || 'Lead'), h('span', { class: 'small-note' }, (l.source || 'website') + ' · ' + when(l.created_at))),
       h('div', { class: 'small-note' }, info.map(([k, v]) => h('div', {}, k + ': ' + v))),
       l.summary ? h('details', {}, h('summary', {}, 'Summary'), h('pre', { class: 'plain' }, l.summary)) : null,
-      h('div', { class: 'row' }, h('label', { class: 'inline' }, 'Status', status), notes,
-        h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { await patch('/api/admin/leads/' + l.id, l.client_id ? { notes: notes.value } : { status: status.value, notes: notes.value }); toast('Saved.'); leads(view); }) }, 'Save'),
+      editForm('Edit details', [['name', 'Name', l.name], ['email', 'Email', l.email], ['phone', 'Phone or WhatsApp', l.whatsapp], ['business', 'Company', l.business], ['country', 'Country', l.country], ['location', 'Location', l.location]], '/api/admin/leads/' + l.id, () => leads(view)),
+      h('div', { class: 'row' }, h('label', { class: 'inline' }, 'Status', status), h('label', { class: 'inline' }, 'Assigned to', owner), notes,
+        h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { await patch('/api/admin/leads/' + l.id, { ...(l.client_id ? {} : { status: status.value }), notes: notes.value, assignedTo: owner.value }); toast('Saved.'); leads(view); }) }, 'Save'),
         l.client_id ? null : h('button', { class: 'btn small', onclick: (e) => run(e.target, () => convertLead(l, () => leads(view))) }, 'Convert to client'),
         h('button', { class: 'btn small danger', onclick: (e) => run(e.target, async () => { if (!window.confirm('Erase this lead for good? This cannot be undone.')) return; await api('DELETE', '/api/admin/leads/' + l.id); toast('Lead erased.'); leads(view); }) }, 'Erase'))));
   }
@@ -168,7 +185,7 @@ async function billClients(body, again) {
   const { clients } = await get('/api/admin/clients');
   body.append(small('Clients sign up themselves in the portal, or you can invite them here. Switching a client off signs them out and stops them signing in. Their records stay.'));
   body.append(clients.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Email', 'Email confirmed', 'Joined', 'Access'].map((t) => h('th', {}, t)))),
-    h('tbody', {}, clients.map((c) => h('tr', {}, h('td', {}, c.name, h('div', { class: 'small-note' }, [c.company, c.phone, c.services, c.manager && 'Manager: ' + c.manager].filter(Boolean).join(' · '))), h('td', {}, c.email), h('td', {}, c.emailVerified ? 'yes' : 'no'), h('td', {}, day(c.createdAt)),
+    h('tbody', {}, clients.map((c) => h('tr', {}, h('td', {}, c.name, h('div', { class: 'small-note' }, [c.company, c.phone, c.services, c.manager && 'Manager: ' + c.manager].filter(Boolean).join(' · ')), editForm('Edit', [['name', 'Name', c.name], ['company', 'Company', c.company], ['phone', 'Phone', c.phone], ['country', 'Country', c.country], ['location', 'Location', c.location], ['paymentArrangement', 'Payment arrangement', c.paymentArrangement], ['notes', 'Internal notes', c.notes]], '/api/admin/clients/' + c.id, again)), h('td', {}, c.email), h('td', {}, c.emailVerified ? 'yes' : 'no'), h('td', {}, day(c.createdAt)),
       h('td', {}, h('button', { class: 'btn small' + (c.active === false ? ' primary' : ' danger'), onclick: (e) => run(e.target, async () => {
         if (c.active !== false && !window.confirm('Switch off ' + c.name + '? They will be signed out.')) return;
         await patch('/api/admin/clients/' + c.id + '/status', { active: c.active === false }); again(); }) }, c.active === false ? 'Switch on' : 'Switch off'))))))) : h('p', { class: 'muted' }, 'No clients yet.'));
