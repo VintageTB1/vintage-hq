@@ -90,8 +90,8 @@ function sessionStorageSet(k, v) { try { sessionStorage.setItem(k, v); } catch {
 
 /* ---------- one prospect ---------- */
 async function prospectPage(view, id) {
-  const [{ prospect: p, drafts, events }, { profiles }, { workers }, { settings }] = await Promise.all([
-    get('/api/admin/acquisition/prospects/' + id), get('/api/admin/acquisition/profiles'), get('/api/admin/ai/workers'), get('/api/admin/acquisition/settings')]);
+  const [{ prospect: p, drafts, events }, { profiles }, { settings }] = await Promise.all([
+    get('/api/admin/acquisition/prospects/' + id), get('/api/admin/acquisition/profiles'), get('/api/admin/acquisition/settings')]);
   const kids = [h('p', {}, h('a', { href: '#/acquisition/pipeline' }, '< All prospects'))];
   kids.push(h('div', { class: 'card stack' },
     h('div', { class: 'row between' }, h('h2', {}, p.company + ' '), statusPill(p.status)),
@@ -114,7 +114,7 @@ async function prospectPage(view, id) {
     const brief = h('textarea', { spellcheck: 'true' }); brief.value = p.brief;
     const srcs = h('textarea', { placeholder: 'One web link per line', spellcheck: 'false' }); srcs.value = p.briefSources.join('\n');
     kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Research brief'),
-      h('p', { class: 'small-note' }, 'Only facts you can point to. Every brief needs at least one source link. The AI worker uses this and nothing else, so anything missing here will not be invented.'),
+      h('p', { class: 'small-note' }, 'Only facts you can point to. Every brief needs at least one source link.'),
       brief, h('label', {}, 'Sources', srcs),
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => {
         await patch('/api/admin/acquisition/prospects/' + id, { brief: brief.value.trim(), briefSources: srcs.value.split('\n').map((x) => x.trim()).filter(Boolean) }); toast('Brief saved.'); refresh();
@@ -127,14 +127,13 @@ async function prospectPage(view, id) {
 
     // new draft
     const open = drafts.some((d) => d.status === 'draft' || d.status === 'approved');
-    const workerSel = h('select', {}, h('option', { value: '' }, 'I will write it myself'), workers.filter((w) => w.status !== 'off').map((w) => h('option', { value: w.key }, 'AI worker: ' + w.name + ' (' + w.status + ')')));
     const subj = h('input', { placeholder: 'Subject', maxlength: '150' }); const text = h('textarea', { placeholder: 'Email text. No signature or unsubscribe line: they are added automatically.' });
     if (!open && !['replied', 'interested', 'booked', 'won', 'lost'].includes(p.status)) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'New email draft (email ' + (drafts.filter((d) => d.status !== 'rejected').length + 1) + ' of ' + settings.maxSteps + ')'),
-      h('label', {}, 'Who writes it', workerSel), subj, text,
+      subj, text,
       h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => {
-        const body = workerSel.value ? { workerKey: workerSel.value } : { subject: subj.value.trim(), body: text.value.trim() };
+        const body = { subject: subj.value.trim(), body: text.value.trim() };
         await post(`/api/admin/acquisition/prospects/${id}/draft`, body); toast('Draft created. Nothing is sent until you approve it.'); refresh();
-      }) }, 'Create draft'), h('span', { class: 'small-note' }, 'AI drafts need a brief with sources first.'))));
+      }) }, 'Create draft'))));
   }
 
   // drafts
@@ -276,7 +275,7 @@ async function acqReport(box) {
   const r = await get('/api/admin/acquisition/report');
   const stat = (label, v) => h('div', { class: 'card stat' }, h('b', {}, v ?? '-'), h('span', {}, label));
   box.replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid' }, stat('Emails sent (real)', r.emailsSent), stat('Replies', r.replied), stat('Reply rate', r.replyRate == null ? '-' : r.replyRate + '%'), stat('Won', r.won),
-    stat('AI cost this month', money(r.aiCostThisMonthCents)), stat('AI cost per win', r.costPerWonCents == null ? '-' : money(r.costPerWonCents)), stat('Do not contact', r.suppressed)),
+    stat('Do not contact', r.suppressed)),
     h('div', { class: 'card tablewrap' }, h('h3', {}, 'Prospects by status'), h('table', {}, h('tbody', {}, STATUS_LIST.map((s) => h('tr', {}, h('td', {}, statusPill(s)), h('td', {}, r.prospects[s] || 0))))))));
 }
 

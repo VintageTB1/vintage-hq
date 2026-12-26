@@ -1,8 +1,7 @@
 'use strict';
 /* Vintage HQ: Books (the company ledger). Overview, review of drafts, entries, adding entries, reports and exports, settings.
    Uses the helpers from app.js, ops.js and business.js (h, get, post, patch, api, run, toast, when, toCents, usd, day, tabBar, small, field, opts, saveFile, todayStr).
-   Every figure comes from the API, calculated there. Nothing here adds or estimates a number. Entries created here are always drafts until you approve them.
-   The AI helpers of the old Books screen (quick-add text, receipt reading, written summaries) need an AI provider and are not part of this screen. */
+   Every figure comes from the API, calculated there. Nothing here adds or estimates a number. Entries created here are always drafts until you approve them. */
 
 (window.HQ_PAGES = window.HQ_PAGES || {}).books = async function books(view) {
   const tab = location.hash.split('/')[2] || 'overview';

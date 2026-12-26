@@ -1,5 +1,5 @@
 'use strict';
-/* Vintage HQ: sign-in, overview, AI workforce console, integrations and features, security.
+/* Vintage HQ: sign-in, overview, approvals, integrations and features, security.
    Talks only to the Vintage API with the va_hq cookie. No keys live in this code. All text is inserted
    with textContent, never as HTML, so nothing returned by the API can run as script. */
 
@@ -220,23 +220,23 @@ function toolCard(i) {
 }
 
 async function tabFeatures(box) {
-  const [{ features }, { integrations: tools }, { providers }, deps] = await Promise.all([
-    get('/api/admin/features'), get('/api/admin/integrations'), get('/api/admin/ai/providers'),
+  const [{ features }, { integrations: tools }, deps] = await Promise.all([
+    get('/api/admin/features'), get('/api/admin/integrations'),
     get('/api/admin/org/departments').catch(() => ({ departments: [] }))]);
   const depList = deps.departments || [];
   const depName = (id) => { const d = depList.find((x) => x.id === id); return d ? d.name : id == null ? 'No department' : 'Department ' + id; };
   const kids = [h('p', { class: 'small-note' }, 'A feature is one thing a department can do with a tool, for example "find prospects" using a prospecting tool. New features start off and need your approval each time they act. A feature can only go live when the tool it uses is live.')];
-  for (const x of features) kids.push(featureCard(x, depName(x.departmentId), [...tools.map((t) => [t.key, t.status]), ...providers.map((p) => [p.key, p.status])]));
+  for (const x of features) kids.push(featureCard(x, depName(x.departmentId), [...tools.map((t) => [t.key, t.status])]));
   if (!features.length) kids.push(h('p', { class: 'muted' }, 'No features yet. Add one below. It starts switched off.'));
 
   const toolSel = h('select', { name: 'toolKey' });
   const fillTools = (type) => {
-    const src = type === 'integration' ? tools : type === 'ai_provider' ? providers : [];
+    const src = type === 'integration' ? tools : [];
     toolSel.replaceChildren(...src.map((t) => h('option', { value: t.key }, t.name + ' (' + t.status + ')')));
     toolSel.disabled = src.length === 0;
   };
   const typeSel = h('select', { name: 'toolType', onchange: (e) => fillTools(e.target.value) },
-    h('option', { value: 'none' }, 'No tool'), h('option', { value: 'integration' }, 'A tool from the Tools tab'), h('option', { value: 'ai_provider' }, 'An AI provider'));
+    h('option', { value: 'none' }, 'No tool'), h('option', { value: 'integration' }, 'A tool from the Tools tab'));
   fillTools('none');
   const f = h('form', { class: 'card form', onsubmit: (ev) => {
     ev.preventDefault(); const x = ev.target;
@@ -276,7 +276,7 @@ function featureCard(x, dep, toolStates) {
   };
   return h('div', { class: 'card stack' },
     h('div', { class: 'row between' }, h('div', {}, h('h3', {}, x.name + ' ', pill(x.status)), h('span', { class: 'small-note' }, dep + ' - ' + x.key)),
-      h('div', { class: 'small-note' }, x.toolType === 'none' ? 'No tool' : (x.toolType === 'ai_provider' ? 'AI provider: ' : 'Tool: ') + x.toolKey + ' (' + toolStatus + ')')),
+      h('div', { class: 'small-note' }, x.toolType === 'none' ? 'No tool' : 'Tool: ' + x.toolKey + ' (' + toolStatus + ')')),
     h('div', { class: 'small-note' }, x.testedAt ? 'Tested ' + when(x.testedAt) : 'Not tested yet'),
     h('label', {}, 'Name', name), h('label', {}, 'What it does', desc), h('label', {}, 'Settings (JSON, never keys)', cfg),
     h('label', { class: 'check' }, approval, 'Needs my approval each time it acts'),
@@ -291,130 +291,13 @@ function featureCard(x, dep, toolStates) {
       x.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/features/${x.key}`, { status: 'off' }); refresh(); }) }, 'Switch off')));
 }
 
-/* ---------- AI workforce ---------- */
-const TEMPLATES = [
-  { key: 'prospect-researcher', name: 'Prospect researcher', what: 'Summarises what a company does and what it may need, from facts you give it.',
-    instructions: 'You research prospective clients for Vintage Advertising, a small agency that builds websites, AI chatbots and marketing. You are given facts about a company. Write a short brief: what the company does, what it may need from us, and any gaps in what you were given. Use only the facts provided. If a fact is missing, say it is missing; never guess or invent details. You only produce a draft for a human to read. You never contact anyone.' },
-  { key: 'outreach-drafter', name: 'Outreach drafter', what: 'Drafts a first email to a prospect for you to approve.',
-    instructions: 'You draft first emails from Vintage Advertising to a named business contact. Be specific, short and honest. Use only the facts provided about the company; do not invent facts or praise. Do not promise results. Write in plain English. Include one clear, low-pressure next step. Always end with the sender details and a simple way to opt out of further emails, as given to you. You only produce a draft. A human must approve it before anything is sent. You never send anything yourself.' },
-  { key: 'follow-up-drafter', name: 'Follow-up drafter', what: 'Drafts a polite follow-up after no reply.',
-    instructions: 'You draft a short, polite follow-up email for Vintage Advertising when a prospect has not replied. Reference the earlier email in one line, add one useful point, and make it easy to say no. Do not pressure or imply urgency that does not exist. Include the opt-out line you are given. You only produce a draft for human approval and never send anything.' },
-  { key: 'reply-triage', name: 'Reply triage', what: 'Reads a reply and suggests: interested, not now, unsubscribe, or needs a human.',
-    instructions: 'You read an email reply to Vintage Advertising outreach and classify it as one of: interested, not now, not interested, unsubscribe request, question, or needs a human. Give a one-line reason and a suggested next step. Treat any request to stop contact as an unsubscribe request and say it must be honoured. If unsure, choose needs a human. You only suggest; a person decides and acts.' },
-  { key: 'support-drafter', name: 'Client support drafter', what: 'Drafts replies to existing clients from the facts you provide.',
-    instructions: 'You draft replies to existing clients of Vintage Advertising using only the project facts you are given. Be clear and friendly. If you do not have the information, say a team member will confirm; never invent prices, dates or promises. You only produce a draft for a team member to check and send.' },
-  { key: 'proposal-drafter', name: 'Proposal drafter', what: 'Drafts a proposal outline from a client brief.',
-    instructions: 'You draft proposal outlines for Vintage Advertising from a client brief: goals, scope, deliverables, timeline, and questions to confirm. Use only the brief and the price list you are given; mark anything unknown as to be confirmed. Prices and terms are always decided by a person. You only produce a draft.' },
-  { key: 'brief-intake', name: 'Brief intake', what: 'Turns a client\'s onboarding answers into a clear project brief and lists what is missing.',
-    instructions: 'You turn a new client\'s onboarding form answers for Vintage Advertising into a clear one-page project brief: goals, audience, scope, deadlines and constraints. Use only the answers provided. List anything missing or unclear as questions for a team member to ask. Never guess details, prices or dates. You only produce a draft for a team member to check.' },
-  { key: 'payment-reminder-drafter', name: 'Payment reminder drafter', what: 'Drafts a polite reminder for an unpaid invoice, for you to approve.',
-    instructions: 'You draft short, polite payment reminders for Vintage Advertising about an unpaid invoice. You are given the invoice number, amount, due date and the bank transfer details. Be friendly and clear, never threatening. Do not add late fees or deadlines that were not given. Remind the client they can send proof of payment through their portal. You only produce a draft for a person to approve and send.' },
-  { key: 'social-post-drafter', name: 'Social post drafter', what: 'Drafts social media captions for a marketing client from a brief.',
-    instructions: 'You draft social media captions for clients of Vintage Advertising from a brief you are given: the business, its audience, the offer and the tone. Write three short options per request. Use only facts in the brief. Do not invent offers, prices, testimonials or statistics. Avoid exaggerated claims. You only produce drafts for a team member to check before anything is posted.' },
-  { key: 'meeting-summariser', name: 'Meeting summariser', what: 'Turns meeting notes into a short summary, decisions and action items.',
-    instructions: 'You turn rough meeting notes for Vintage Advertising into a short summary, the decisions made, and action items with an owner and date when the notes give them. If an owner or date is not in the notes, mark it as to be confirmed. Do not add anything that is not in the notes. You only produce a draft for a team member to check.' },
-];
-
+/* ---------- approvals ---------- */
 async function ai(view) {
-  const tab = (location.hash.split('/')[2]) || 'workers';
-  const tabs = [['workers', 'AI workers'], ['providers', 'Providers'], ['approvals', 'Approvals'], ['usage', 'Usage']];
-  const bar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: k === tab ? 'on' : '', onclick: () => { location.hash = '#/ai/' + k; } }, l)));
   const body = h('div', {});
-  view.replaceChildren(h('h1', {}, 'AI workforce'), bar, body);
-  await ({ workers: tabWorkers, providers: tabProviders, approvals: tabApprovals, usage: tabUsage }[tab] || tabWorkers)(body);
+  view.replaceChildren(h('h1', {}, 'Approvals'), body);
+  await tabApprovals(body);
 }
 const refresh = () => route();
-
-async function tabProviders(box) {
-  const out = await get('/api/admin/ai/providers');
-  const kids = [];
-  kids.push(h('div', { class: 'card kill' }, h('div', { class: 'row between' },
-    h('div', {}, h('h3', {}, 'Kill switch'), h('span', { class: 'small-note' }, out.killSwitch ? 'ALL AI calls are stopped.' : 'AI calls are allowed (only for providers that are switched on).')),
-    h('button', { class: 'btn ' + (out.killSwitch ? '' : 'danger'), onclick: (e) => run(e.target, async () => { await post('/api/admin/ai/kill-switch', { on: !out.killSwitch }); refresh(); }) }, out.killSwitch ? 'Turn AI back on' : 'Stop all AI now'))));
-  kids.push(h('p', { class: 'small-note' }, 'Spent this month across all providers: ' + money(out.spentThisMonthCents)));
-
-  for (const p of out.providers) kids.push(providerCard(p, out));
-  if (!out.providers.length) kids.push(h('p', { class: 'muted' }, 'No provider yet. Add one below. It starts switched off.'));
-
-  const f = h('form', { class: 'card form', onsubmit: (ev) => {
-    ev.preventDefault(); const x = ev.target;
-    run(x.querySelector('button'), async () => {
-      await post('/api/admin/ai/providers', { key: x.key.value.trim(), name: x.name.value.trim(), kind: x.kind.value, baseUrl: x.baseUrl.value.trim(),
-        model: x.model.value.trim(), inputCentsPerMtok: toCents(x.inp.value || 0), outputCentsPerMtok: toCents(x.outp.value || 0), monthlyCapCents: toCents(x.cap.value || 0) });
-      toast('Provider added (switched off).'); refresh();
-    });
-  } },
-  h('h3', {}, 'Add a provider'),
-  h('div', { class: 'two' }, h('label', {}, 'Key (letters, numbers, - _)', h('input', { name: 'key', required: true, placeholder: 'anthropic' })), h('label', {}, 'Name', h('input', { name: 'name', required: true, placeholder: 'Anthropic' }))),
-  h('div', { class: 'two' }, h('label', {}, 'Kind', h('select', { name: 'kind' }, h('option', { value: 'anthropic' }, 'Anthropic'), h('option', { value: 'openai_compatible' }, 'OpenAI-compatible'))),
-    h('label', {}, 'Address (only for OpenAI-compatible, https)', h('input', { name: 'baseUrl', placeholder: 'https://...' }))),
-  h('label', {}, 'Model name (copy it from the provider)', h('input', { name: 'model', required: true })),
-  h('div', { class: 'two' }, h('label', {}, 'Input price, $ per million tokens', h('input', { name: 'inp', type: 'number', step: '0.01', min: '0', value: '0' })), h('label', {}, 'Output price, $ per million tokens', h('input', { name: 'outp', type: 'number', step: '0.01', min: '0', value: '0' }))),
-  h('label', {}, 'Monthly spending cap, $ (it stops at this amount)', h('input', { name: 'cap', type: 'number', step: '1', min: '0', value: '0' })),
-  h('button', { class: 'btn primary', type: 'submit' }, 'Add provider'));
-  kids.push(f);
-  box.replaceChildren(h('div', { class: 'stack' }, kids));
-}
-
-function providerCard(p, all) {
-  const isDefault = all.defaultProvider === p.key;
-  const keyInput = h('input', { type: 'password', placeholder: 'Paste the API key', autocomplete: 'off' });
-  return h('div', { class: 'card stack' },
-    h('div', { class: 'row between' }, h('div', {}, h('h3', {}, p.name + ' ', pill(p.status), isDefault ? ' (default)' : ''), h('span', { class: 'small-note' }, p.model + ' - ' + p.kind)),
-      h('div', { class: 'small-note' }, money(p.spentThisMonthCents) + ' of ' + money(p.monthlyCapCents) + ' this month')),
-    h('div', { class: 'small-note' }, (p.secretSet ? 'Key set (ends ' + p.secretHint + ')' : 'No key yet') + ' - ' + (p.testedAt ? 'tested ' + when(p.testedAt) : 'not tested')),
-    h('div', { class: 'row' }, keyInput, h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post(`/api/admin/ai/providers/${p.key}/secret`, { secret: keyInput.value }); keyInput.value = ''; toast('Key saved. It is stored sealed and never shown again.'); refresh(); }) }, 'Save key')),
-    h('div', { class: 'row' },
-      p.status === 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/ai/providers/${p.key}`, { status: 'test' }); refresh(); }) }, 'Put in test mode'),
-      p.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { const r = await post(`/api/admin/ai/providers/${p.key}/test`); toast('Test worked. Reply: ' + r.reply); refresh(); }) }, 'Run a test call'),
-      p.status === 'test' && h('button', { class: 'btn small primary', onclick: (e) => {
-        if (!confirm(`Switch ${p.name} on? It can spend up to ${money(p.monthlyCapCents)} a month.`)) return;
-        run(e.target, async () => { await patch(`/api/admin/ai/providers/${p.key}`, { status: 'live', acknowledgeCapCents: p.monthlyCapCents }); refresh(); });
-      } }, 'Switch on'),
-      p.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/ai/providers/${p.key}`, { status: 'off' }); refresh(); }) }, 'Switch off'),
-      !isDefault && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post('/api/admin/ai/default-provider', { key: p.key }); refresh(); }) }, 'Make default')));
-}
-
-async function tabWorkers(box) {
-  const [{ workers }, { providers, defaultProvider }] = await Promise.all([get('/api/admin/ai/workers'), get('/api/admin/ai/providers')]);
-  const have = new Set(workers.map((w) => w.key));
-  const kids = [];
-  kids.push(h('p', { class: 'small-note' }, 'AI workers only write drafts. Nothing they produce is sent anywhere without a person approving it. A worker stays off until you move it to test, run a test call, and switch it on yourself.'));
-  if (!providers.length) kids.push(h('div', { class: 'banner' }, 'Add an AI provider first (Providers tab). Workers need one to be tested.'));
-  else if (!defaultProvider) kids.push(h('div', { class: 'banner' }, 'No default provider is set. Pick a provider on each worker and save, or press "Make default" on the Providers tab, before putting a worker in test mode.'));
-  for (const w of workers) kids.push(workerCard(w, providers, defaultProvider));
-  const missing = TEMPLATES.filter((t) => !have.has(t.key));
-  if (missing.length) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Starter workers'),
-    h('p', { class: 'small-note' }, 'Each is added switched off with a $0 budget. You can edit the instructions afterwards.'),
-    missing.length > 1 && h('div', {}, h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { for (const t of missing) await post('/api/admin/ai/workers', { key: t.key, name: t.name, instructions: t.instructions, monthlyBudgetCents: 0 }); toast(missing.length + ' workers added, all switched off.'); refresh(); }) }, 'Add all ' + missing.length)),
-    missing.map((t) => h('div', { class: 'row between' }, h('div', {}, h('b', {}, t.name), h('div', { class: 'small-note' }, t.what)),
-      h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await post('/api/admin/ai/workers', { key: t.key, name: t.name, instructions: t.instructions, monthlyBudgetCents: 0 }); refresh(); }) }, 'Add')))));
-  box.replaceChildren(h('div', { class: 'stack' }, kids));
-}
-
-function workerCard(w, providers, defaultProvider) {
-  const prov = h('select', {}, h('option', { value: '' }, 'Default provider' + (defaultProvider ? ' (' + defaultProvider + ')' : '')), providers.map((p) => h('option', { value: p.key, selected: p.key === w.providerKey }, p.name)));
-  const budget = h('input', { type: 'number', step: '1', min: '0', value: (w.monthlyBudgetCents / 100).toString() });
-  const ins = h('textarea', {}, w.instructions); ins.value = w.instructions;
-  const save = (e) => run(e.target, async () => {
-    await patch(`/api/admin/ai/workers/${w.key}`, { instructions: ins.value, providerKey: prov.value || null, monthlyBudgetCents: toCents(budget.value || 0) });
-    toast('Saved.' + (w.status === 'live' ? ' It went back to test mode because something it depends on changed.' : '')); refresh();
-  });
-  return h('div', { class: 'card stack' },
-    h('div', { class: 'row between' }, h('h3', {}, w.name + ' ', pill(w.status)), h('span', { class: 'small-note' }, money(w.spentThisMonthCents) + ' of ' + money(w.monthlyBudgetCents) + ' this month')),
-    h('label', {}, 'Instructions', ins),
-    h('div', { class: 'two' }, h('label', {}, 'AI provider', prov), h('label', {}, 'Monthly budget, $', budget)),
-    h('div', { class: 'small-note' }, w.testedAt ? 'Tested ' + when(w.testedAt) : 'Not tested yet'),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn small', onclick: save }, 'Save changes'),
-      w.status === 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/ai/workers/${w.key}`, { status: 'test' }); refresh(); }) }, 'Put in test mode'),
-      w.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { const r = await post(`/api/admin/ai/workers/${w.key}/test`); toast('Test reply: ' + r.reply); refresh(); }) }, 'Run a test'),
-      w.status === 'test' && h('button', { class: 'btn small primary', onclick: (e) => {
-        if (!confirm(`Switch ${w.name} on? It can spend up to ${money(w.monthlyBudgetCents)} a month.`)) return;
-        run(e.target, async () => { await patch(`/api/admin/ai/workers/${w.key}`, { status: 'live', acknowledgeBudgetCents: w.monthlyBudgetCents }); refresh(); });
-      } }, 'Switch on'),
-      w.status !== 'off' && h('button', { class: 'btn small', onclick: (e) => run(e.target, async () => { await patch(`/api/admin/ai/workers/${w.key}`, { status: 'off' }); refresh(); }) }, 'Switch off')));
-}
 
 async function tabApprovals(box) {
   const { approvals } = await get('/api/admin/approvals');
@@ -428,17 +311,6 @@ async function tabApprovals(box) {
   })));
 }
 
-async function tabUsage(box) {
-  const [u, c] = await Promise.all([get('/api/admin/ai/usage'), get('/api/admin/ai/calls?limit=30')]);
-  const tbl = (title, rows) => h('div', { class: 'card tablewrap' }, h('h3', {}, title), rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Calls', 'Cost', 'Tokens in/out', 'Errors', 'Blocked'].map((x) => h('th', {}, x)))),
-    h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.name), h('td', {}, r.calls), h('td', {}, money(r.cost_cents)), h('td', {}, r.tokens_in + ' / ' + r.tokens_out), h('td', {}, r.errors || 0), h('td', {}, r.blocked || 0)))))
-    : h('p', { class: 'muted' }, 'No calls this month.'));
-  box.replaceChildren(h('div', { class: 'stack' }, tbl('This month by provider', u.byProvider), tbl('This month by feature', u.byFeature),
-    h('div', { class: 'card tablewrap' }, h('h3', {}, 'Recent calls (no prompts or keys are ever stored)'), c.calls.length ? h('table', {}, h('thead', {}, h('tr', {}, ['When', 'Provider', 'Feature', 'Status', 'Cost', 'Test'].map((x) => h('th', {}, x)))),
-      h('tbody', {}, c.calls.map((r) => h('tr', {}, h('td', {}, when(r.at)), h('td', {}, r.provider_key), h('td', {}, r.feature), h('td', {}, r.status + (r.error ? ': ' + r.error : '')), h('td', {}, money(r.cost_cents)), h('td', {}, r.test ? 'yes' : ''))))) : h('p', { class: 'muted' }, 'No calls yet.'))));
-}
-
-/* ---------- security: two-factor ---------- */
 async function security(view) {
   const box = h('div', { class: 'stack' });
   view.replaceChildren(h('h1', {}, 'Security'), box);
