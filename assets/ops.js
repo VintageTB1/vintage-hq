@@ -179,9 +179,13 @@ async function projectPage(view, id) {
     p.depositException ? h('div', { class: 'banner' }, 'Work started without a verified deposit: ' + p.depositException) : null));
 
   // status
-  const to = h('select', {}, PROJECT_STATUSES.filter((s) => s !== p.status).map((s) => h('option', { value: s }, label(s)))); const note = h('input', { placeholder: 'Note (required to cancel)' }); const exc = h('input', { placeholder: 'Exception reason (only if starting work without a paid deposit)' });
-  if (!['completed', 'cancelled'].includes(p.status)) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Change status'), small('The server checks the rules: deposit paid before work, milestones done before handover, client acceptance before completing.'), to, note, exc,
-    h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => { if (to.value === 'cancelled' && !confirm('Cancel this project?')) return; run(e.target, async () => { await post(`/api/admin/projects/${id}/status`, { status: to.value, note: note.value.trim(), exception: exc.value.trim() }); toast('Status changed.'); refresh(); }); } }, 'Change status'))));
+  const to = h('select', {}, PROJECT_STATUSES.filter((s) => s !== p.status).map((s) => h('option', { value: s }, label(s)))); const note = h('input', { placeholder: 'Note (required to cancel)' });
+  const inv = h('input', { placeholder: 'Paid invoice ID', value: p.depositInvoice || '' }); const exc = h('input', { placeholder: 'Owner only: reason for starting without payment' });
+  if (p.activatedAt) kids.push(small('Activated ' + day(p.activatedAt) + ' by ' + p.activatedBy));
+  else if (!['completed', 'cancelled'].includes(p.status)) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Activate project'), small('Work cannot start until activation. Onboarding forms must be approved, agreements countersigned, and the deposit (first month for Digital Marketing) paid.'), inv, exc,
+    h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => { if (!confirm('Activate this project?')) return; run(e.target, async () => { await post(`/api/admin/projects/${id}/activate`, { depositInvoiceId: inv.value.trim() || undefined, exception: exc.value.trim() }); toast('Project activated.'); refresh(); }); } }, 'Activate'))));
+  if (!['completed', 'cancelled'].includes(p.status)) kids.push(h('div', { class: 'card stack' }, h('h3', {}, 'Change status'), small('The server checks the rules: activation before work, milestones done before handover, client acceptance before completing.'), to, note,
+    h('div', { class: 'row' }, h('button', { class: 'btn small primary', onclick: (e) => { if (to.value === 'cancelled' && !confirm('Cancel this project?')) return; run(e.target, async () => { await post(`/api/admin/projects/${id}/status`, { status: to.value, note: note.value.trim() }); toast('Status changed.'); refresh(); }); } }, 'Change status'))));
 
   // milestones
   const mt = h('input', { placeholder: 'New milestone' }); const md = h('input', { type: 'date' });
