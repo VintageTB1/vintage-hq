@@ -85,7 +85,7 @@ async function coPeople(body, again) {
   const dn = (id) => (departments.find((d) => d.id === id) || {}).name || '';
   const pn = (id) => (positions.find((p) => p.id === id) || {}).title || '';
   const en = (id) => (employees.find((e) => e.id === id) || {}).fullName || '';
-  body.append(small('Employee records are history, not edits: a promotion, transfer, manager change or departure adds a dated row and nothing is overwritten. Ending a record does not switch off their login: do that under Team access.'));
+  body.append(small('Employee records are history, not edits: a promotion, transfer, manager change or departure adds a dated row and nothing is overwritten. Recording a departure switches off the linked team account straight away, even if the date is later.'));
   body.append(employees.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Type', 'Position', 'Department', 'Reports to', 'Started', 'Status', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, employees.map((e) => h('tr', {}, h('td', {}, e.fullName), h('td', {}, label(e.employmentType)), h('td', {}, pn(e.positionId)), h('td', {}, dn(e.departmentId)), h('td', {}, en(e.managerEmployeeId)), h('td', {}, day(e.startedOn)),
       h('td', {}, e.status === 'ended' ? tag('ended', [], ['ended']) : tag('active', ['active'])), h('td', {}, h('button', { class: 'btn small', onclick: () => empDetail(e, { departments, positions, employees }, again) }, 'History and changes'))))))) : h('p', { class: 'muted' }, 'No employee records yet.'));
@@ -101,7 +101,7 @@ async function coPeople(body, again) {
 async function empDetail(e, ctx, again) {
   let out;
   try { out = await get('/api/admin/hr/employees/' + e.id); } catch (err) { fail(err); return; }
-  const { history } = out; const { departments, positions, employees } = ctx;
+  const { history, checklist } = out; const { departments, positions, employees } = ctx;
   const dn = (id) => (departments.find((d) => d.id === id) || {}).name || '-'; const pn = (id) => (positions.find((p) => p.id === id) || {}).title || '-'; const en = (id) => (employees.find((x) => x.id === id) || {}).fullName || '-';
   const kind = h('select', {}, opts([['promotion', 'Promotion (new position)'], ['transfer', 'Transfer (new department)'], ['manager_change', 'Change manager'], ['end', 'Departure (ends the record)']], 'promotion'));
   const on = h('input', { type: 'date', required: true, value: todayStr() }); const note = h('input', { maxlength: 500, placeholder: 'Note (optional)' });
@@ -117,9 +117,14 @@ async function empDetail(e, ctx, again) {
     const r = await post('/api/admin/hr/employees/' + e.id + '/changes', b); toast(r.notice || 'Recorded.'); close(); again(); }); } },
     h('h3', {}, 'Record a change'), field('What happened', kind), field('Effective on', on), field('New position (promotion, or transfer)', pos), field('New department (transfer)', dep), field('New manager (manager change)', mgr), field('Note', note),
     e.status === 'ended' ? small('This record has ended. No more changes can be added.') : h('button', { class: 'btn primary', type: 'submit' }, 'Record change'));
+  const reopen = async () => { close(); const list = await get('/api/admin/hr/employees'); empDetail(list.employees.find((x) => x.id === e.id), { ...ctx, employees: list.employees }, again); };
+  const acct = h('input', { type: 'email', placeholder: 'Team account email' });
+  const onboarding = h('div', { class: 'stack' }, h('h3', {}, 'Onboarding'),
+    checklist.map((c) => h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: !!c.doneAt, disabled: e.status === 'ended', onchange: (ev) => run(ev.target, async () => { await post(`/api/admin/hr/employees/${e.id}/checklist/${c.item}`, { done: ev.target.checked }); await reopen(); }) }), ' ' + c.label + (c.doneAt ? ` (${day(c.doneAt)}, ${c.doneBy})` : ''))),
+    e.userId ? small('Team account linked.') : e.status === 'ended' ? null : h('div', { class: 'row' }, acct, h('button', { class: 'btn small', onclick: (ev) => run(ev.target, async () => { await post(`/api/admin/hr/employees/${e.id}/account`, { email: acct.value.trim() }); toast('Account linked.'); await reopen(); }) }, 'Link account')));
   ov.append(h('div', { class: 'modalbox' }, h('div', { class: 'row between' }, h('b', {}, e.fullName), h('button', { class: 'btn small', onclick: close }, 'Close')),
     h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'What', 'Position', 'Department', 'Manager', 'Note', 'By'].map((t) => h('th', {}, t)))),
-      h('tbody', {}, history.map((x) => h('tr', {}, h('td', {}, day(x.effectiveOn)), h('td', {}, label(x.kind)), h('td', {}, pn(x.positionId)), h('td', {}, dn(x.departmentId)), h('td', {}, en(x.managerEmployeeId)), h('td', {}, x.note), h('td', {}, x.recordedBy)))))), form));
+      h('tbody', {}, history.map((x) => h('tr', {}, h('td', {}, day(x.effectiveOn)), h('td', {}, label(x.kind)), h('td', {}, pn(x.positionId)), h('td', {}, dn(x.departmentId)), h('td', {}, en(x.managerEmployeeId)), h('td', {}, x.note), h('td', {}, x.recordedBy)))))), onboarding, form));
   document.body.append(ov);
 }
 
