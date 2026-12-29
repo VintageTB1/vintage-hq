@@ -145,7 +145,7 @@ async function billInvoices(body, again) {
   const act = (i) => {
     const a = [h('button', { class: 'btn small', onclick: () => viewFile('/api/admin/invoices/' + i.id + '/pdf', i.id + '.pdf') }, 'PDF')];
     if (i.status === 'unpaid') {
-      a.push(h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { if (!window.confirm('Only press OK if you have seen ' + usd(i.amountCents, i.currency) + ' in the real bank account for ' + i.id + '.')) return; await post('/api/admin/invoices/' + i.id + '/mark-paid'); toast('Marked paid. The client was emailed.'); again(); }) }, 'Mark paid'));
+      a.push(h('button', { class: 'btn small primary', onclick: (e) => run(e.target, async () => { if (!window.confirm('Only press OK if you have seen ' + usd(i.amountCents, i.currency) + ' in the real bank account for ' + i.id + '.')) return; await post('/api/admin/invoices/' + i.id + '/mark-paid'); toast('Marked paid. The client was emailed.'); again(); }) }, 'Payment received'));
       a.push(h('button', { class: 'btn small danger', onclick: (e) => run(e.target, async () => { if (!window.confirm('Void ' + i.id + '? It will no longer be payable.')) return; await post('/api/admin/invoices/' + i.id + '/void'); again(); }) }, 'Void'));
     }
     if (i.status === 'paid' && i.project && i.project.role === 'deposit' && !i.project.balanceInvoice)
