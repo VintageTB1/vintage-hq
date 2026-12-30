@@ -60,34 +60,38 @@
     <div class="brand">VINTAGE <span>HQ</span></div>
     <button id="menuBtn" class="btn small menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
     <nav id="nav" aria-label="HQ">
-      <div class="grp">Command</div>
-      <a href="#/overview" data-r="overview">Overview</a>
-      <a href="#/reports" data-r="reports">Reports</a>
-      <a href="#/audit" data-r="audit">Audit log</a>
-      <div class="grp">Clients</div>
-      <a href="#/leads" data-r="leads">Leads</a>
-      <a href="#/acquisition" data-r="acquisition">Client Acquisition</a>
-      <a href="#/projects" data-r="projects">Projects</a>
-      <a href="#/onboarding" data-r="onboarding">Onboarding</a>
-      <a href="#/orders" data-r="orders">Custom orders</a>
-      <a href="#/handovers" data-r="handovers">Handovers</a>
-      <div class="grp">Money</div>
-      <a href="#/payments" data-r="payments">Payments</a>
-      <a href="#/billing" data-r="billing">Billing</a>
-      <a href="#/refunds" data-r="refunds">Refunds</a>
-      <a href="#/books" data-r="books">Books</a>
-      <div class="grp">AI</div>
-      <a href="#/ai" data-r="ai">Approvals</a>
-      <a href="#/workflows" data-r="workflows">Workflows</a>
-      <a href="#/documents" data-r="documents">Document check</a>
-      <a href="#/integrations" data-r="integrations">Integrations</a>
-      <div class="grp">Company</div>
-      <a href="#/company" data-r="company">Company</a>
-      <a href="#/people" data-r="people">Team access</a>
-      <a href="#/seo" data-r="seo">SEO register</a>
-      <div class="grp">System</div>
-      <a href="#/backup" data-r="backup">Backup</a>
-      <a href="#/security" data-r="security">Security</a>
+      <details class="nav-grp" open><summary>Home</summary>
+        <a href="#/overview" data-r="overview">Overview</a>
+        <a href="#/reports" data-r="reports">Reports</a>
+      </details>
+      <details class="nav-grp"><summary>Clients</summary>
+        <a href="#/leads" data-r="leads">Leads</a>
+        <a href="#/acquisition" data-r="acquisition">Client Acquisition</a>
+        <a href="#/orders" data-r="orders">Custom orders</a>
+      </details>
+      <details class="nav-grp"><summary>Work</summary>
+        <a href="#/projects" data-r="projects">Projects</a>
+        <a href="#/onboarding" data-r="onboarding">Onboarding</a>
+        <a href="#/handovers" data-r="handovers">Handovers</a>
+        <a href="#/documents" data-r="documents">Document check</a>
+        <a href="#/ai" data-r="ai">Approvals</a>
+      </details>
+      <details class="nav-grp"><summary>Money</summary>
+        <a href="#/payments" data-r="payments">Payments</a>
+        <a href="#/billing" data-r="billing">Billing</a>
+        <a href="#/refunds" data-r="refunds">Refunds</a>
+        <a href="#/books" data-r="books">Books</a>
+      </details>
+      <details class="nav-grp"><summary>Settings</summary>
+        <a href="#/company" data-r="company">Company</a>
+        <a href="#/people" data-r="people">Team access</a>
+        <a href="#/seo" data-r="seo">SEO register</a>
+        <a href="#/workflows" data-r="workflows">Workflows</a>
+        <a href="#/integrations" data-r="integrations">Integrations</a>
+        <a href="#/audit" data-r="audit">Audit log</a>
+        <a href="#/backup" data-r="backup">Backup</a>
+        <a href="#/security" data-r="security">Security</a>
+      </details>
     </nav>
     <div class="who"><span id="whoName" class="muted"></span> <button id="logout" class="btn small">Sign out</button></div>
   </aside>
