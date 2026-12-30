@@ -125,6 +125,10 @@ async function overview(view) {
   const stat = (label, n) => h('div', { class: 'card stat' }, h('b', {}, n ?? 0), h('span', {}, label));
   const kids = [h('h1', {}, 'Overview')];
   const w = o.work || {};
+  const todo = [[w.newLeads, 'new lead(s) to contact', 'leads'], [w.handoversAwaitingUs, 'handover(s) waiting on us', 'handovers']].filter((t) => t[0] > 0);
+  kids.push(h('h2', {}, 'Needs you'), todo.length
+    ? h('ul', {}, todo.map(([n, label, to]) => h('li', {}, h('a', { href: '#/' + to }, n + ' ' + label))))
+    : h('p', { class: 'muted' }, 'No new leads or handovers waiting.'));
   kids.push(h('h2', {}, 'Work'), h('div', { class: 'grid' },
     stat('New leads', w.newLeads), stat('Active projects', w.activeProjects), stat('Handovers waiting on us', w.handoversAwaitingUs),
     stat('Custom orders to quote', w.customOrdersToQuote), stat('Clients', w.clients)));
