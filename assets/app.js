@@ -112,6 +112,7 @@ function route() {
   let r = (location.hash.replace('#/', '') || 'overview').split('/')[0];
   if (me && me.mfaSetupRequired) r = 'security';
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.r === r));
+  document.querySelector('#nav a.on')?.closest('details')?.setAttribute('open', '');
   $('#nav').classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false');
   const view = $('#view'); view.replaceChildren(h('p', { class: 'muted' }, 'Loading...'));
   const page = { overview, ai, integrations, security, ...(window.HQ_PAGES || {}) }[r] || overview;

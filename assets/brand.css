@@ -66,3 +66,10 @@ main{max-width:1180px}
   main{padding:20px 16px 36px}
   h1{font-size:30px}
 }
+
+/* grouped menu */
+#nav .nav-grp summary{cursor:pointer;list-style:none;padding:11px 10px;font-weight:600;font-size:13px;display:flex;justify-content:space-between;gap:8px}
+#nav .nav-grp summary::-webkit-details-marker{display:none}
+#nav .nav-grp summary::after{content:"+";opacity:.6}
+#nav .nav-grp[open] summary::after{content:"\2212"}
+#nav .nav-grp a{padding-left:20px}
